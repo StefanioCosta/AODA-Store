@@ -1,0 +1,19 @@
+[Unit]
+Description=AODA Store Web Application
+After=network.target
+
+[Service]
+Type=simple
+User=aoda
+WorkingDirectory=/var/www/aoda-store
+Environment=NODE_ENV=production
+EnvironmentFile=/var/www/aoda-store/.env.local
+ExecStart=/usr/bin/node /var/www/aoda-store/dist/index.js
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=aoda-store
+
+[Install]
+WantedBy=multi-user.target

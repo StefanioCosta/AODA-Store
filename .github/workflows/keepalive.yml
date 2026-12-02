@@ -1,0 +1,26 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # Corre 3x ao dia: 06:00, 14:00 e 22:00 UTC
+    - cron: '0 6,14,22 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    name: Ping Health Endpoint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping App Health (Database Query Check)
+        run: |
+          if [ -z "${{ secrets.APP_HEALTH_URL }}" ]; then
+            echo "Aviso: APP_HEALTH_URL não configurado em secrets do repositório."
+            exit 0
+          fi
+          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "${{ secrets.APP_HEALTH_URL }}")
+          echo "Endpoint response: $HTTP_STATUS"
+          if [ "$HTTP_STATUS" -ne 200 ]; then
+            echo "Health check falhou com status $HTTP_STATUS"
+            exit 1
+          fi
+          echo "Health check com sucesso."

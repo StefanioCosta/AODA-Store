@@ -95,8 +95,13 @@ export default function StoreSettingsPanel() {
     }
   };
 
+  if (query.isError) return (
+    <div className="admin-panel">
+      <p className="admin-error">Não foi possível carregar as definições da loja.</p>
+      <button type="button" className="button button-dark" onClick={() => void query.refetch()}>Tentar novamente</button>
+    </div>
+  );
   if (query.isLoading || !form) return <p>A carregar definições…</p>;
-  if (query.isError) return <p className="admin-error">Não foi possível carregar as definições da loja.</p>;
 
   const setField = <K extends keyof SettingsForm>(key: K, value: SettingsForm[K]) => setForm({ ...form, [key]: value });
 
@@ -148,6 +153,7 @@ export default function StoreSettingsPanel() {
 function TwoFactorSettings() {
   const [factors, setFactors] = useState<{ id: string; friendlyName?: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [factorsError, setFactorsError] = useState(false);
   const [enrolling, setEnrolling] = useState<{ factorId: string; qrCode: string; secret: string } | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -158,6 +164,7 @@ function TwoFactorSettings() {
       return;
     }
     const { data, error } = await supabase.auth.mfa.listFactors();
+    setFactorsError(Boolean(error));
     if (!error) setFactors(data?.totp.filter((factor) => factor.status === "verified") ?? []);
     setLoading(false);
   };
@@ -218,6 +225,7 @@ function TwoFactorSettings() {
     <div className="admin-panel settings-panel">
       <div className="panel-header"><div><p className="panel-title">Segurança</p><h2>Autenticação em dois passos</h2></div><ShieldCheck size={20} /></div>
       <p className="admin-muted">Protege o estúdio com TOTP (Google Authenticator, Authy ou 1Password). Quando ativo, o servidor exige uma sessão <strong>aal2</strong> para qualquer ação administrativa.</p>
+      {factorsError && <p className="admin-error">Não foi possível consultar os fatores de segurança. Tenta novamente mais tarde.</p>}
       {loading ? <p>A verificar fatores…</p> : factors.length ? (
         <div className="mfa-active">
           <CheckCircle2 size={18} />

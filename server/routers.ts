@@ -6,7 +6,7 @@ import { notifyCustomerWhatsApp, notifyOwner, renderCustomerMessage } from "./_c
 import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { systemRouter } from "./_core/systemRouter";
 import { canUploadProof, canViewProof } from "./orderRules";
-import { storageBucket } from "./supabase";
+import { storageBucket, supabaseAdmin } from "./supabase";
 
 const productInput = z.object({ name: z.string().trim().min(2).max(255), category: z.string().trim().min(2).max(80), image: z.string().trim().min(1), gallery: z.array(z.string().trim().min(1)).max(12), tag: z.string().trim().min(1).max(120), description: z.string().trim().min(2).max(3000), colors: z.array(z.string().trim().min(1).max(80)).min(1).max(20), sizes: z.array(z.string().trim().min(1).max(40)).min(1).max(20), price: z.number().int().min(0).max(100000000), stock: z.number().int().min(0).max(100000), lowStockThreshold: z.number().int().min(0).max(100000).optional() });
 const categoryInput = z.object({ name: z.string().trim().min(2).max(80), description: z.string().trim().max(1000).optional(), image: z.string().trim().max(2048).optional(), active: z.boolean().optional() });
@@ -117,16 +117,22 @@ export const appRouter = router({
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(({ ctx }) => ctx.user),
-    logout: protectedProcedure.mutation(() => ({ success: true } as const)),
+    logout: protectedProcedure.mutation(async ({ ctx }) => {
+      try {
+        if (supabaseAdmin && ctx.accessToken) await supabaseAdmin.auth.admin.signOut(ctx.accessToken);
+      } catch (error) {
+        console.warn("[Logout] Não foi possível revogar o token no servidor:", error);
+      }
+      return { success: true } as const;
+    }),
     updateProfile: protectedProcedure.input(z.object({
       name: z.string().trim().min(2).max(120).optional(),
-      email: z.string().trim().email().max(320).optional(),
       avatarUrl: z.string().trim().max(2048).optional().nullable(),
     })).mutation(async ({ ctx, input }) => {
       const profile = await updateProfile({
         id: ctx.user.id,
         name: input.name,
-        email: input.email ?? ctx.user.email,
+        email: ctx.user.email,
         avatarUrl: input.avatarUrl,
         role: ctx.user.role,
       });
@@ -389,7 +395,7 @@ export const appRouter = router({
     }),
     uploadImage: adminProcedure.input(z.object({ fileName: z.string().min(1).max(255), mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]), base64: z.string().min(1) })).mutation(async ({ ctx, input }) => {
       const data = Buffer.from(input.base64, "base64");
-      if (!data.length || data.length > 10 * 1024 * 1024) throw new TRPCError({ code: "BAD_REQUEST", message: "Cada imagem pode ter, no máximo, 10 MB." });
+      if (!data.length || data.length > 8 * 1024 * 1024) throw new TRPCError({ code: "BAD_REQUEST", message: "Cada imagem pode ter, no máximo, 8 MB." });
       const actualType = detectImageMimeType(data);
       if (!actualType || actualType !== input.mimeType) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "O ficheiro não é uma imagem válida JPEG, PNG ou WebP." });
@@ -545,8 +551,13 @@ export const appRouter = router({
       const order = await getOrderById(input.orderId);
       if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Encomenda não encontrada." });
       const matchesCustomerEmail = input.customerEmail.toLowerCase() === order.customerEmail.toLowerCase();
-      const isOwnerOrAdmin = Boolean(ctx.user && (ctx.user.id === order.userId || ctx.user.role === "admin"));
-      if (!isOwnerOrAdmin && !matchesCustomerEmail) {
+      const isGuestOrder = !order.userId;
+      const isOwnerOrAdmin = ctx.user && (ctx.user.role === "admin" || (order.userId !== null && ctx.user.id === order.userId));
+
+      if (order.userId && !isOwnerOrAdmin) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Este comprovativo não pode ser anexado a esta encomenda." });
+      }
+      if (isGuestOrder && !matchesCustomerEmail) {
         throw new TRPCError({ code: "FORBIDDEN", message: "Este comprovativo não pode ser anexado a esta encomenda." });
       }
       if (!canUploadProof(order, ctx.user, input.customerEmail)) {

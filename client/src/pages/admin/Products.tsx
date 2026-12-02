@@ -129,7 +129,7 @@ export default function Products({ newSignal = 0 }: { newSignal?: number }) {
       const uploaded: string[] = [];
       for (const file of files) {
         if (!file.type.match(/^image\/(jpeg|png|webp)$/)) throw new Error("Seleciona imagens JPG, PNG ou WebP.");
-        if (file.size > 10 * 1024 * 1024) throw new Error("Cada imagem pode ter, no máximo, 10 MB.");
+        if (file.size > 8 * 1024 * 1024) throw new Error("Cada imagem pode ter, no máximo, 8 MB.");
         const result = await uploadImage.mutateAsync({ fileName: file.name, mimeType: file.type as "image/jpeg" | "image/png" | "image/webp", base64: await toBase64(file) });
         uploaded.push(result.url);
       }
@@ -279,7 +279,7 @@ export default function Products({ newSignal = 0 }: { newSignal?: number }) {
           <label>Tamanhos<input value={form.sizes} onChange={(event) => setForm({ ...form, sizes: event.target.value })} placeholder="Ex.: S, M, L, XL" /><small>Separar por vírgulas.</small></label>
           <label>Cores<input value={form.colors} onChange={(event) => setForm({ ...form, colors: event.target.value })} placeholder="Ex.: Carvão, Marfim" /><small>Separar por vírgulas.</small></label>
           <label className="wide">Descrição<textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Material, corte, edição, história da peça…" /></label>
-          <label className="wide image-upload-field"><span>Galeria de imagens</span><input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={selectImages} disabled={uploading} /><div className="upload-dropzone">{uploading ? <><Loader2 className="animate-spin" size={19} /> A enviar imagens…</> : <><ImagePlus size={19} /> Escolher imagens <small>JPG, PNG ou WebP · até 10 MB cada</small></>}</div></label>
+          <label className="wide image-upload-field"><span>Galeria de imagens</span><input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={selectImages} disabled={uploading} /><div className="upload-dropzone">{uploading ? <><Loader2 className="animate-spin" size={19} /> A enviar imagens…</> : <><ImagePlus size={19} /> Escolher imagens <small>JPG, PNG ou WebP · até 8 MB cada</small></>}</div></label>
           {images.length > 0 && <div className="image-previews wide">{images.map((image) => <div key={image}><RemoteImage src={image} alt="Pré-visualização da galeria" /><button type="button" onClick={() => void removePreview(image)} aria-label="Remover imagem"><X size={15} /></button></div>)}</div>}
         </div>
         <div className="admin-form-actions">

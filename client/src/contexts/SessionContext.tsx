@@ -6,7 +6,7 @@ import { trpc } from "@/lib/trpc";
 export type AccountRole = "client" | "admin";
 export type Profile = { id: string; name: string; email: string; role: AccountRole };
 export type MfaState = { currentLevel: string | null; nextLevel: string | null; enrolled: boolean; required: boolean };
-type SessionValue = { user: User | null; profile: Profile | null; role: AccountRole | null; isAdmin: boolean; loading: boolean; mfa: MfaState; refreshMfa: () => Promise<void> };
+type SessionValue = { user: User | null; profile: Profile | null; role: AccountRole | null; isAdmin: boolean; loading: boolean; roleReady: boolean; roleError: boolean; mfa: MfaState; refreshMfa: () => Promise<void>; refreshProfile: () => void };
 const SessionContext = createContext<SessionValue | null>(null);
 const EMPTY_MFA: MfaState = { currentLevel: null, nextLevel: null, enrolled: false, required: false };
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -16,7 +16,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [mfa, setMfa] = useState<MfaState>(EMPTY_MFA);
   const [mfaLoading, setMfaLoading] = useState(false);
 
-  const me = trpc.auth.me.useQuery(undefined, { enabled: Boolean(user), retry: false, staleTime: 5 * 60 * 1000 });
+  const utils = trpc.useUtils();
+  const me = trpc.auth.me.useQuery(undefined, { enabled: Boolean(user), retry: false, staleTime: 0, refetchOnWindowFocus: true });
+
+  const refreshProfile = useCallback(() => {
+    void utils.auth.me.invalidate();
+  }, [utils]);
 
   const refreshMfa = useCallback(async () => {
     if (!supabase) {
@@ -107,18 +112,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    setProfile(fallbackProfile);
-  }, [me.data, user]);
+    setProfile(me.isError ? fallbackProfile : null);
+  }, [me.data, me.isError, user]);
+
+  const roleReady = !user || Boolean(me.data) || me.isError;
+  const roleError = Boolean(user && me.isError);
 
   const value = useMemo(() => ({
     user,
     profile,
     role: profile?.role || null,
     isAdmin: profile?.role === "admin",
-    loading: loading || me.isLoading || mfaLoading,
+    loading: loading || mfaLoading || (Boolean(user) && me.isLoading),
+    roleReady,
+    roleError,
     mfa,
     refreshMfa,
-  }), [user, profile, loading, me.isLoading, mfaLoading, mfa, refreshMfa]);
+    refreshProfile,
+  }), [user, profile, loading, mfaLoading, me.isLoading, roleReady, roleError, mfa, refreshMfa, refreshProfile]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

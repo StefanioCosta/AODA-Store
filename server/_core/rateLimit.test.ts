@@ -18,4 +18,19 @@ describe("rate limiter do servidor", () => {
     expect(third.allowed).toBe(true);
     expect(fourth.allowed).toBe(false);
   });
+
+  it("não confia em X-Forwarded-For enviado pelo cliente", () => {
+    const limiter = createRateLimiter({ maxRequestsPerMinute: 2 });
+    const request = (spoofedIp: string) => ({
+      path: "/api/trpc/orders.create",
+      method: "POST",
+      ip: "203.0.113.10",
+      socket: { remoteAddress: "203.0.113.10" },
+      headers: { "x-forwarded-for": spoofedIp },
+    } as any);
+
+    expect(limiter(request("1.1.1.1"), 1_000).allowed).toBe(true);
+    expect(limiter(request("2.2.2.2"), 1_001).allowed).toBe(true);
+    expect(limiter(request("3.3.3.3"), 1_002).allowed).toBe(false);
+  });
 });

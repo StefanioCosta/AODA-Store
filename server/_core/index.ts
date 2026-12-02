@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
+import { checkDatabaseHealth } from "../db";
 import { validateServerEnvironment } from "./env";
 import { createRateLimiter } from "./rateLimit";
 
@@ -43,7 +44,6 @@ async function startServer() {
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,X-Requested-With");
-    res.setHeader("Access-Control-Allow-Credentials", "true");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -53,10 +53,19 @@ async function startServer() {
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     if (isProduction) {
       res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https:; media-src 'self' https:; worker-src 'self' blob:",
+      );
     }
 
     if (req.method === "OPTIONS") {
       res.sendStatus(204);
+      return;
+    }
+
+    if (req.path === "/api/health") {
+      next();
       return;
     }
 
@@ -70,6 +79,33 @@ async function startServer() {
     }
 
     next();
+  });
+
+  app.get("/api/health", async (_req, res) => {
+    try {
+      const health = await checkDatabaseHealth();
+      if (health.ok) {
+        res.status(200).json({
+          status: "ok",
+          timestamp: new Date().toISOString(),
+          database: "connected",
+        });
+      } else {
+        res.status(503).json({
+          status: "degraded",
+          timestamp: new Date().toISOString(),
+          database: "disconnected",
+          error: health.error,
+        });
+      }
+    } catch (error) {
+      res.status(503).json({
+        status: "error",
+        timestamp: new Date().toISOString(),
+        database: "disconnected",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   });
 
   app.use("/api/trpc", (req, res, next) => {

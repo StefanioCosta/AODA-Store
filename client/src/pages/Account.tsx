@@ -105,10 +105,7 @@ export default function Account() {
 
     setSaving(true);
     try {
-      await updateProfile.mutateAsync({
-        name: nextName,
-        email: profile?.email || user.email || customerEmail || "",
-      });
+      await updateProfile.mutateAsync({ name: nextName });
     } finally {
       setSaving(false);
     }

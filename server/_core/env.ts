@@ -85,6 +85,20 @@ export function validateServerEnvironment(env: Record<string, string | undefined
     throw new Error("Missing required environment variable: CORS_ALLOWED_ORIGINS");
   }
 
+  if (normalized.NODE_ENV === "production") {
+    const invalidOrigins = normalized.CORS_ALLOWED_ORIGINS.filter((origin) => {
+      try {
+        const parsed = new URL(origin);
+        return !["http:", "https:"].includes(parsed.protocol);
+      } catch {
+        return true;
+      }
+    });
+    if (invalidOrigins.length) {
+      throw new Error("CORS_ALLOWED_ORIGINS deve conter apenas origens http(s) válidas");
+    }
+  }
+
   if (normalized.DATABASE_URL) {
     try {
       const parsed = new URL(normalized.DATABASE_URL);

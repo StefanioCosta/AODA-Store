@@ -1,16 +1,16 @@
 import type { Request } from "express";
-import { ONE_YEAR_MS } from "@shared/const";
+
+const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export function getSessionCookieOptions(req: Request) {
   const forwardedProto = req.headers["x-forwarded-proto"];
   const protocol = Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto || req.protocol;
-  const secure = protocol === "https";
 
   return {
     httpOnly: true,
-    secure,
-    sameSite: secure ? ("none" as const) : ("lax" as const),
+    secure: protocol === "https",
+    sameSite: "lax" as const,
     path: "/",
-    maxAge: ONE_YEAR_MS,
+    maxAge: SESSION_MAX_AGE_MS,
   };
 }

@@ -5,6 +5,7 @@ type RequestLike = {
   socket?: {
     remoteAddress?: string | null;
   };
+  ip?: string;
 };
 
 export type RateLimitOptions = {
@@ -33,10 +34,7 @@ export function shouldSkipRateLimitRequest(req: RequestLike) {
 }
 
 function getClientIp(req: RequestLike) {
-  const forwarded = req.headers?.["x-forwarded-for"];
-  if (typeof forwarded === "string") return forwarded.split(",")[0].trim();
-  if (Array.isArray(forwarded) && forwarded[0]) return forwarded[0].trim();
-  return req.socket?.remoteAddress || "unknown";
+  return req.ip || req.socket?.remoteAddress || "unknown";
 }
 
 export function createRateLimiter(options: RateLimitOptions = {}) {

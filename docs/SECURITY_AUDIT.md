@@ -160,10 +160,12 @@ const serviceRoleKey = "sb_secret_REDACTED..."  // Nunca em código
 
 ## ✨ Conclusão
 
-O projeto está **seguro**:
-- ✅ Chaves sensíveis nunca saem do servidor
+Esta auditoria cobre apenas exposição de credenciais e presença de RLS. Não afirma que a aplicação está livre de vulnerabilidades.
+
+- ✅ Chaves sensíveis não saem do servidor no bundle
 - ✅ Frontend usa apenas cliente anónimo com RLS
 - ✅ `.env.local` não é commitido
-- ✅ Migração SQL cria políticas de acesso por utilizador
+- ⚠️ Segredos locais em texto claro devem ser rotacionados e protegidos com `chmod 600`
+- ⚠️ A aplicação da migration `0008_fix_admin_role_guard.sql` é obrigatória para a gestão de roles
 
-Passe ao [SETUP_SUPABASE.md](SETUP_SUPABASE.md) para completar a configuração final.
+Para o inventário completo de vulnerabilidades, sessões, login e painéis, veja [ANALISE_SEGURANCA_E_PAINES.md](ANALISE_SEGURANCA_E_PAINES.md). Para completar a configuração, passe ao [SETUP_SUPABASE.md](SETUP_SUPABASE.md).

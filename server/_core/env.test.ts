@@ -39,4 +39,14 @@ describe("ambiente do servidor", () => {
     expect(config.NODE_ENV).toBe("production");
     expect(config.CORS_ALLOWED_ORIGINS).toEqual(["https://app.aoda.com"]);
   });
+
+  it("rejeita origens curinga em produção", () => {
+    expect(() =>
+      validateServerEnvironment({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
+        CORS_ALLOWED_ORIGINS: "*",
+      }),
+    ).toThrow("CORS_ALLOWED_ORIGINS");
+  });
 });

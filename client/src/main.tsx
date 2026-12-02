@@ -1,5 +1,5 @@
 import { trpc } from "@/lib/trpc";
-import { shouldRedirectToLogin } from "@/lib/authRedirect";
+import { loginPathFor, shouldRedirectToLogin } from "@/lib/authRedirect";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { httpBatchLink } from "@trpc/client";
 import { createRoot } from "react-dom/client";
@@ -13,10 +13,9 @@ const queryClient = new QueryClient();
 const redirectToLoginIfUnauthorized = async (error: unknown) => {
   if (typeof window === "undefined") return;
 
-  const { data } = await supabase?.auth.getSession() ?? { data: { session: null } };
-  if (!shouldRedirectToLogin(error, window.location.pathname, Boolean(data.session))) return;
+  if (!shouldRedirectToLogin(error, window.location.pathname)) return;
 
-  window.location.href = "/login";
+  window.location.href = loginPathFor(window.location.pathname, window.location.search);
 };
 
 queryClient.getQueryCache().subscribe(event => {
@@ -44,12 +43,7 @@ const trpcClient = trpc.createClient({
         const { data } = await supabase?.auth.getSession() ?? { data: { session: null } };
         return data.session?.access_token ? { Authorization: `Bearer ${data.session.access_token}` } : {};
       },
-      fetch(input, init) {
-        return globalThis.fetch(input, {
-          ...(init ?? {}),
-          credentials: "include",
-        });
-      },
+
     }),
   ],
 });

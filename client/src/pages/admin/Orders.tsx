@@ -186,7 +186,7 @@ export default function Orders({ initialSearch, initialStatus = null, onSearchCh
                 <p className="panel-title">Cliente</p>
                 <strong>{selected.customerName}</strong>
                 <a href={`mailto:${selected.customerEmail}`}>{selected.customerEmail}</a>
-                <a href={`https://wa.me/${selected.customerPhone.replace(/[^\d]/g, "")}`} target="_blank" rel="noreferrer"><MessageCircle size={13} /> {selected.customerPhone}</a>
+                <a href={`https://wa.me/${selected.customerPhone.replace(/[^\d]/g, "")}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={13} /> {selected.customerPhone}</a>
                 <span>{selected.shippingAddress}</span>
                 <span>{selected.municipality}, {selected.province}</span>
               </div>

@@ -50,7 +50,7 @@ DATABASE_URL=postgresql://postgres.SEU_PROJECT:REDACTED@aws-0-REGIAO.pooler.supa
 
 ### 4. Executar Migração SQL
 - [ ] Ir para **SQL Editor** no Supabase Dashboard
-- [ ] Executar, por ordem, `drizzle/0004_supabase_migration.sql`, `drizzle/0005_orders_management.sql`, `drizzle/0006_categories.sql` e `drizzle/0007_admin_operations.sql`
+- [ ] Executar, por ordem, `drizzle/0004_supabase_migration.sql`, `drizzle/0005_orders_management.sql`, `drizzle/0006_categories.sql`, `drizzle/0007_admin_operations.sql`, `drizzle/supabase_production_setup.sql` e `drizzle/0008_fix_admin_role_guard.sql` (não executar `0000`–`0003`, que são legado MySQL)
 - [ ] Colar cada ficheiro no SQL Editor e executar
 - [ ] Verificar que todas as tabelas, funções, policies e triggers foram criados
 
@@ -77,12 +77,14 @@ set role = 'admin'
 where email = 'seu_email@exemplo.com';
 ```
 
+A migration `0008_fix_admin_role_guard.sql` é necessária para que este `update` funcione. Após a promoção, termina sessão e entra novamente para recarregar a role.
+
 ### 5.1 Ativar 2FA do administrador (recomendado)
 - [ ] Iniciar sessão no estúdio e abrir **Definições → Autenticação em dois passos**
 - [ ] Ler o QR com Google Authenticator, Authy ou 1Password
 - [ ] Confirmar o código de 6 dígitos
 - [ ] Com 2FA ativo, o servidor exige uma sessão `aal2` para qualquer chamada administrativa
-- [ ] `ADMIN_MFA_REQUIRED=false` desativa temporariamente esta exigência (não recomendado em produção)
+- [ ] `ADMIN_MFA_REQUIRED=true` (padrão) exige `aal2` apenas se o admin tiver fator inscrito; `required` exige fator inscrito **e** `aal2`; `false` desativa a exigência (não recomendado em produção)
 
 ### 6. Testar Ligação Local
 ```bash
