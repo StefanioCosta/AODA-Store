@@ -1,12 +1,12 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { createCategory, createInventoryProduct, createOrderWithInventory, deleteCategory, deleteInventoryProduct, getOrderById, getOrderStats, getPublicStoreSettings, getStoreSettings, isProductImageReferenced, listAuditLogs, listCategories, listCustomerNotifications, listFavorites, listInventory, listInventoryForAdmin, listLowStock, listOrderStatusHistory, listOrdersForAdmin, listOrdersForUser, listProfilesForAdmin, logCustomerNotification, recordAuditLog, setInventoryActive, setInventoryStock, setPaymentProofPath, setProfileRole, toggleFavorite, updateCategory, updateInventoryProduct, updateOrderStatus, updateProfile, updateStoreSettings } from "./db";
-import { deletePaymentProof, deleteProductImage, paymentProofSignedUrl, storagePut, storagePutProof } from "./storage";
+import { createAuthProfile, createCategory, createInventoryProduct, createOrderWithInventory, deleteCategory, deleteInventoryProduct, getOrderById, getOrderStats, getProfile, getProfileByEmail, getPublicStoreSettings, getStoreSettings, isProductImageReferenced, listAuditLogs, listCategories, listCustomerNotifications, listFavorites, listInventory, listInventoryForAdmin, listLowStock, listOrderStatusHistory, listOrdersForAdmin, listOrdersForUser, listProfilesForAdmin, logCustomerNotification, recordAuditLog, setInventoryActive, setInventoryStock, setProfileRole, toggleFavorite, updateCategory, updateInventoryProduct, updateOrderStatus, updateProfile, updateProfilePassword, updateStoreSettings } from "./db";
+import { deleteProductImage, storagePut } from "./storage";
+import { clearSessionCookie, hashPassword, setSessionCookie, signSessionToken, verifyPassword } from "./_core/auth";
+import { toPublicProfile } from "./_core/context";
 import { notifyCustomerWhatsApp, notifyOwner, renderCustomerMessage } from "./_core/notification";
 import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { systemRouter } from "./_core/systemRouter";
-import { canUploadProof, canViewProof } from "./orderRules";
-import { storageBucket, supabaseAdmin } from "./supabase";
 
 const productInput = z.object({ name: z.string().trim().min(2).max(255), category: z.string().trim().min(2).max(80), image: z.string().trim().min(1), gallery: z.array(z.string().trim().min(1)).max(12), tag: z.string().trim().min(1).max(120), description: z.string().trim().min(2).max(3000), colors: z.array(z.string().trim().min(1).max(80)).min(1).max(20), sizes: z.array(z.string().trim().min(1).max(40)).min(1).max(20), price: z.number().int().min(0).max(100000000), stock: z.number().int().min(0).max(100000), lowStockThreshold: z.number().int().min(0).max(100000).optional() });
 const categoryInput = z.object({ name: z.string().trim().min(2).max(80), description: z.string().trim().max(1000).optional(), image: z.string().trim().max(2048).optional(), active: z.boolean().optional() });
@@ -16,7 +16,7 @@ function categoryError(error: unknown): TRPCError {
   if (error instanceof Error && error.message.startsWith("Categoria não encontrada")) return new TRPCError({ code: "NOT_FOUND", message: error.message });
   return new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Não foi possível guardar a categoria. Tente novamente." });
 }
-export const orderInput = z.object({ paymentMethod: z.enum(["transfer", "cod"]), customerName: z.string().trim().min(3).max(255), customerEmail: z.string().trim().email().max(320), customerPhone: z.string().trim().min(7).max(64), shippingAddress: z.string().trim().min(6).max(1000), province: z.string().trim().min(2).max(120), municipality: z.string().trim().min(2).max(120), idempotencyKey: z.string().trim().min(1).max(128).optional(), items: z.array(z.object({ externalId: z.string().min(1).max(128), quantity: z.number().int().min(1).max(1000), selectedSize: z.string().trim().min(1).max(40), selectedColor: z.string().trim().min(1).max(80) })).min(1).max(1000) });
+export const orderInput = z.object({ paymentMethod: z.enum(["cod"]).default("cod"), customerName: z.string().trim().min(3).max(255), customerEmail: z.string().trim().email().max(320), customerPhone: z.string().trim().min(7).max(64), shippingAddress: z.string().trim().min(6).max(1000), province: z.string().trim().min(2).max(120), municipality: z.string().trim().min(2).max(120), idempotencyKey: z.string().trim().min(1).max(128).optional(), items: z.array(z.object({ externalId: z.string().min(1).max(128), quantity: z.number().int().min(1).max(1000), selectedSize: z.string().trim().min(1).max(40), selectedColor: z.string().trim().min(1).max(80) })).min(1).max(1000) });
 
 function detectImageMimeType(buffer: Buffer): "image/jpeg" | "image/png" | "image/webp" | null {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "image/jpeg";
@@ -25,23 +25,6 @@ function detectImageMimeType(buffer: Buffer): "image/jpeg" | "image/png" | "imag
   return null;
 }
 
-type ProofMime = "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
-
-function detectProofMimeType(buffer: Buffer): ProofMime | null {
-  if (buffer.length >= 5 && buffer.subarray(0, 4).toString("latin1") === "%PDF") return "application/pdf";
-  return detectImageMimeType(buffer);
-}
-
-function extensionForMime(mime: ProofMime): string {
-  switch (mime) {
-    case "image/jpeg": return "jpg";
-    case "image/png": return "png";
-    case "image/webp": return "webp";
-    case "application/pdf": return "pdf";
-  }
-}
-
-const proofMimeSchema = z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 const orderStatusSchema = z.enum(["pending", "confirmed", "shipped", "delivered", "cancelled"]);
 type OrderStatusValue = z.infer<typeof orderStatusSchema>;
 
@@ -59,14 +42,8 @@ const storeSettingsInput = z.object({
   defaultLowStockThreshold: z.number().int().min(0).max(100000).optional(),
   maxItemQuantity: z.number().int().min(1).max(1000).optional(),
   maxItemsPerOrder: z.number().int().min(1).max(1000).optional(),
-  bankName: z.string().trim().max(160).optional(),
-  bankAccountHolder: z.string().trim().max(255).optional(),
-  bankAccountNumber: z.string().trim().max(120).optional(),
-  bankIban: z.string().trim().max(120).optional(),
-  bankInstructions: z.string().trim().max(1000).optional(),
   supportEmail: z.string().trim().max(320).optional(),
   supportPhone: z.string().trim().max(64).optional(),
-  transferEnabled: z.boolean().optional(),
   codEnabled: z.boolean().optional(),
   customerNotificationsEnabled: z.boolean().optional(),
   orderStatusTemplate: z.string().trim().min(10).max(2000).optional(),
@@ -75,7 +52,7 @@ const storeSettingsInput = z.object({
 function productImageKey(value: string) {
   try {
     const parsed = new URL(value, "https://local.invalid");
-    const marker = `/object/public/${storageBucket}/`;
+    const marker = "/uploads/";
     const index = parsed.pathname.indexOf(marker);
     if (index === -1) return null;
     const key = decodeURIComponent(parsed.pathname.slice(index + marker.length));
@@ -117,12 +94,55 @@ export const appRouter = router({
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(({ ctx }) => ctx.user),
-    logout: protectedProcedure.mutation(async ({ ctx }) => {
-      try {
-        if (supabaseAdmin && ctx.accessToken) await supabaseAdmin.auth.admin.signOut(ctx.accessToken);
-      } catch (error) {
-        console.warn("[Logout] Não foi possível revogar o token no servidor:", error);
+    register: publicProcedure.input(z.object({
+      name: z.string().trim().min(2, "Escreve o teu nome completo.").max(120),
+      email: z.string().trim().email("Indica um e-mail válido.").max(320),
+      password: z.string().min(8, "A palavra-passe deve ter pelo menos 8 caracteres.").max(200),
+    })).mutation(async ({ ctx, input }) => {
+      const existing = await getProfileByEmail(input.email);
+      if (existing) {
+        throw new TRPCError({ code: "CONFLICT", message: "Já existe uma conta registada com este e-mail." });
       }
+      const passwordHash = await hashPassword(input.password);
+      const created = await createAuthProfile({
+        name: input.name,
+        email: input.email,
+        passwordHash,
+        role: "client",
+      });
+      const token = await signSessionToken({ userId: created.id, role: created.role });
+      setSessionCookie(ctx.req, ctx.res, token);
+      return { user: toPublicProfile(created) };
+    }),
+    login: publicProcedure.input(z.object({
+      email: z.string().trim().email("Indica um e-mail válido.").max(320),
+      password: z.string().min(1, "Indica a tua palavra-passe.").max(200),
+    })).mutation(async ({ ctx, input }) => {
+      const profile = await getProfileByEmail(input.email);
+      const valid = profile ? await verifyPassword(input.password, profile.passwordHash) : false;
+      if (!profile || !valid) {
+        throw new TRPCError({ code: "UNAUTHORIZED", message: "E-mail ou palavra-passe incorretos." });
+      }
+      const token = await signSessionToken({ userId: profile.id, role: profile.role });
+      setSessionCookie(ctx.req, ctx.res, token);
+      return { user: toPublicProfile(profile) };
+    }),
+    logout: publicProcedure.mutation(({ ctx }) => {
+      clearSessionCookie(ctx.req, ctx.res);
+      return { success: true } as const;
+    }),
+    changePassword: protectedProcedure.input(z.object({
+      currentPassword: z.string().min(1).max(200),
+      newPassword: z.string().min(8, "A nova palavra-passe deve ter pelo menos 8 caracteres.").max(200),
+    })).mutation(async ({ ctx, input }) => {
+      const profile = await getProfile(ctx.user.id);
+      if (!profile) throw new TRPCError({ code: "NOT_FOUND", message: "Perfil não encontrado." });
+      const valid = await verifyPassword(input.currentPassword, profile.passwordHash);
+      if (!valid) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "A palavra-passe atual está incorreta." });
+      }
+      const nextHash = await hashPassword(input.newPassword);
+      await updateProfilePassword(profile.id, nextHash);
       return { success: true } as const;
     }),
     updateProfile: protectedProcedure.input(z.object({
@@ -141,8 +161,8 @@ export const appRouter = router({
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Não foi possível guardar o perfil." });
       }
 
-      return profile;
-    })
+      return toPublicProfile(profile);
+    }),
   }),
   settings: router({
     public: publicProcedure.query(async () => {
@@ -156,14 +176,8 @@ export const appRouter = router({
           defaultLowStockThreshold: 5,
           maxItemQuantity: 20,
           maxItemsPerOrder: 30,
-          bankName: "Banco Atlântico",
-          bankAccountHolder: "Stefanio Elisandro Suluka Costa",
-          bankAccountNumber: "",
-          bankIban: "AO06005500005258779510183",
-          bankInstructions: "Usa o número da encomenda como referência.",
           supportEmail: "",
           supportPhone: "",
-          transferEnabled: true,
           codEnabled: true,
         };
       }
@@ -420,7 +434,7 @@ export const appRouter = router({
       try {
         const order = await createOrderWithInventory(ctx.user?.id || null, input);
         if (order.inserted) {
-          const notificationContent = `${order.orderNumber} · ${input.customerName} · ${new Intl.NumberFormat("pt-AO").format(order.total)} Kz · ${input.paymentMethod === "transfer" ? "transferência (comprovativo por rever)" : "pagamento na entrega"}.`;
+          const notificationContent = `${order.orderNumber} · ${input.customerName} · ${new Intl.NumberFormat("pt-AO").format(order.total)} Kz · pagamento na entrega.`;
           void notifyOwner({
             title: "AODA / nova encomenda",
             content: notificationContent,
@@ -534,79 +548,6 @@ export const appRouter = router({
       }
       await recordAuditLog(ctx.user, { action: "order.resendNotification", entityType: "order", entityId: input.orderId, metadata: { status: notification.status } });
       return notification;
-    }),
-    uploadProof: publicProcedure.input(z.object({
-      orderId: z.string().uuid(),
-      customerEmail: z.string().trim().email().max(320),
-      mimeType: proofMimeSchema,
-      fileName: z.string().min(1).max(255),
-      base64: z.string().min(1),
-    })).mutation(async ({ ctx, input }) => {
-      const data = Buffer.from(input.base64, "base64");
-      if (!data.length) throw new TRPCError({ code: "BAD_REQUEST", message: "O ficheiro está vazio." });
-      if (data.length > 5 * 1024 * 1024) throw new TRPCError({ code: "BAD_REQUEST", message: "O comprovativo pode ter, no máximo, 5 MB." });
-      const actualType = detectProofMimeType(data);
-      if (actualType !== input.mimeType) throw new TRPCError({ code: "BAD_REQUEST", message: "O ficheiro não é um comprovativo válido (JPG, PNG, WebP ou PDF)." });
-
-      const order = await getOrderById(input.orderId);
-      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Encomenda não encontrada." });
-      const matchesCustomerEmail = input.customerEmail.toLowerCase() === order.customerEmail.toLowerCase();
-      const isGuestOrder = !order.userId;
-      const isOwnerOrAdmin = ctx.user && (ctx.user.role === "admin" || (order.userId !== null && ctx.user.id === order.userId));
-
-      if (order.userId && !isOwnerOrAdmin) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "Este comprovativo não pode ser anexado a esta encomenda." });
-      }
-      if (isGuestOrder && !matchesCustomerEmail) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "Este comprovativo não pode ser anexado a esta encomenda." });
-      }
-      if (!canUploadProof(order, ctx.user, input.customerEmail)) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "Esta encomenda já não aceita comprovativos." });
-      }
-
-      const safeBaseName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "") || "comprovativo";
-      const key = `orders/${order.id}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${safeBaseName.slice(0, 60)}.${extensionForMime(input.mimeType)}`;
-      try {
-        await storagePutProof(key, data, input.mimeType);
-      } catch (error) {
-        console.error("[Upload Proof] Error:", error);
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Não foi possível guardar o comprovativo. Tente novamente." });
-      }
-      try {
-        await setPaymentProofPath(order.id, key);
-      } catch (error) {
-        console.error("[Upload Proof] Persist error:", error);
-        try {
-          await deletePaymentProof(key);
-        } catch (cleanupError) {
-          console.error("[Upload Proof] Cleanup error:", cleanupError);
-        }
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Não foi possível associar o comprovativo à encomenda." });
-      }
-      void notifyOwner({
-        title: "AODA / comprovativo recebido",
-        content: `${order.orderNumber} · ${order.customerName} · comprovativo para rever.`,
-        templateKey: "proof",
-        variables: {
-          "1": order.orderNumber,
-          "2": order.customerName,
-        },
-      }).catch((error) => {
-        console.error("[Orders] Owner notification unavailable:", error);
-      });
-      return { ok: true, path: key };
-    }),
-    getProofUrl: protectedProcedure.input(z.object({ orderId: z.string().uuid() })).query(async ({ ctx, input }) => {
-      const order = await getOrderById(input.orderId);
-      if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Encomenda não encontrada." });
-      if (!canViewProof(order, ctx.user)) throw new TRPCError({ code: "FORBIDDEN", message: "Sem permissão para ver este comprovativo." });
-      if (!order.paymentProofPath) return null;
-      try {
-        return await paymentProofSignedUrl(order.paymentProofPath, 3600);
-      } catch (error) {
-        console.error("[Proof URL] Error:", error);
-        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Não foi possível gerar o link do comprovativo." });
-      }
     }),
   })
 });

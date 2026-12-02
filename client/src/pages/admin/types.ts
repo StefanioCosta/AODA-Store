@@ -41,8 +41,7 @@ export type AdminOrder = {
   id: string;
   orderNumber: string;
   status: OrderStatus;
-  paymentMethod: "transfer" | "cod";
-  paymentProofPath: string | null;
+  paymentMethod: "cod";
   customerName: string;
   customerEmail: string;
   customerPhone: string;
@@ -112,14 +111,8 @@ export type StoreSettings = {
   defaultLowStockThreshold: number;
   maxItemQuantity: number;
   maxItemsPerOrder: number;
-  bankName: string;
-  bankAccountHolder: string;
-  bankAccountNumber: string;
-  bankIban: string;
-  bankInstructions: string;
   supportEmail: string;
   supportPhone: string;
-  transferEnabled: boolean;
   codEnabled: boolean;
   customerNotificationsEnabled: boolean;
   orderStatusTemplate: string;

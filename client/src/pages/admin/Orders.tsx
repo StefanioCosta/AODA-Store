@@ -1,4 +1,4 @@
-import { AlertCircle, Bell, ChevronLeft, ChevronRight, Clock3, ExternalLink, History, Loader2, MessageCircle, RefreshCw, Search, X } from "lucide-react";
+import { AlertCircle, Bell, ChevronLeft, ChevronRight, Clock3, History, Loader2, MessageCircle, RefreshCw, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { formatKz } from "@/data/catalog";
@@ -110,17 +110,6 @@ export default function Orders({ initialSearch, initialStatus = null, onSearchCh
     }
   };
 
-  const viewProof = async () => {
-    if (!selected?.paymentProofPath) return;
-    try {
-      const url = await utils.orders.getProofUrl.fetch({ orderId: selected.id });
-      if (url) window.open(url, "_blank", "noopener,noreferrer");
-      else toast.error("Esta encomenda não tem comprovativo associado.");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível abrir o comprovativo.");
-    }
-  };
-
   const openOrder = (order: AdminOrder) => {
     setSelectedId(order.id);
     setNote("");
@@ -160,9 +149,8 @@ export default function Orders({ initialSearch, initialStatus = null, onSearchCh
                   <button key={order.id} type="button" className={`order-row ${selectedId === order.id ? "selected" : ""}`} onClick={() => openOrder(order)}>
                     <div className="order-number"><strong>{order.orderNumber}</strong><small>{formatDate(order.createdAt)}</small></div>
                     <div className="order-customer"><strong>{order.customerName}</strong><small>{order.customerPhone} · {order.province}</small></div>
-                    <div className="order-total"><strong>{formatKz(order.total)}</strong><small>{order.items.length} {order.items.length === 1 ? "peça" : "peças"} · {order.paymentMethod === "transfer" ? "Transferência" : "Na entrega"}</small></div>
+                    <div className="order-total"><strong>{formatKz(order.total)}</strong><small>{order.items.length} {order.items.length === 1 ? "peça" : "peças"} · Na entrega</small></div>
                     <span className={`order-status ${order.status}`}>{ORDER_STATUS_LABEL[order.status]}</span>
-                    {order.paymentProofPath && <span className="proof-indicator" title="Comprovativo anexado"><ExternalLink size={13} /></span>}
                   </button>
                 ))}
               </div>
@@ -193,11 +181,10 @@ export default function Orders({ initialSearch, initialStatus = null, onSearchCh
 
               <div className="detail-block">
                 <p className="panel-title">Pagamento</p>
-                <div className="detail-line"><span>Método</span><strong>{selected.paymentMethod === "transfer" ? "Transferência" : "Pagamento na entrega"}</strong></div>
+                <div className="detail-line"><span>Método</span><strong>Pagamento na entrega</strong></div>
                 <div className="detail-line"><span>Subtotal</span><strong>{formatKz(selected.subtotal)}</strong></div>
                 <div className="detail-line"><span>Portes</span><strong>{selected.shippingFee === 0 ? "Grátis" : formatKz(selected.shippingFee)}</strong></div>
                 <div className="detail-line total"><span>Total</span><strong>{formatKz(selected.total)}</strong></div>
-                {selected.paymentProofPath && <button type="button" className="button button-outline" onClick={() => void viewProof()}><ExternalLink size={14} /> Ver comprovativo</button>}
               </div>
 
               <div className="detail-block">

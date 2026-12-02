@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { canAccessOrder, canTransition, canUploadProof, canViewProof } from "./orderRules";
+import { canAccessOrder, canTransition } from "./orderRules";
 import { orderInput } from "./routers";
 
 const validOrder = () => ({
-  paymentMethod: "transfer" as const,
+  paymentMethod: "cod" as const,
   customerName: "Cliente Teste",
   customerEmail: "cliente@exemplo.com",
   customerPhone: "+244900000000",
@@ -70,39 +70,6 @@ describe("permissões de acesso à encomenda", () => {
   });
 });
 
-describe("upload do comprovativo", () => {
-  const owner = { id: "user-1", role: "client" as const };
-  const stranger = { id: "user-3", role: "client" as const };
-
-  it("aceita em pending e confirmed para o dono", () => {
-    expect(canUploadProof({ userId: "user-1", customerEmail: "a@b.pt", status: "pending" }, owner)).toBe(true);
-    expect(canUploadProof({ userId: "user-1", customerEmail: "a@b.pt", status: "confirmed" }, owner)).toBe(true);
-  });
-
-  it("recusa em shipped, delivered e cancelled", () => {
-    for (const status of ["shipped", "delivered", "cancelled"] as const) {
-      expect(canUploadProof({ userId: "user-1", customerEmail: "a@b.pt", status }, owner)).toBe(false);
-    }
-  });
-
-  it("recusa a um utilizador não dono", () => {
-    expect(canUploadProof({ userId: "user-1", customerEmail: "a@b.pt", status: "pending" }, stranger)).toBe(false);
-  });
-
-  it("convidado com e-mail correto consegue anexar", () => {
-    expect(canUploadProof({ userId: null, customerEmail: "guest@exemplo.com", status: "pending" }, null, "guest@exemplo.com")).toBe(true);
-  });
-});
-
-describe("visualização do comprovativo", () => {
-  const order = { userId: "user-1", customerEmail: "a@b.pt" };
-  it("só dono ou admin vê", () => {
-    expect(canViewProof(order, { id: "user-1", role: "client" })).toBe(true);
-    expect(canViewProof(order, { id: "user-2", role: "admin" })).toBe(true);
-    expect(canViewProof(order, { id: "user-3", role: "client" })).toBe(false);
-  });
-});
-
 describe("validação do input de encomenda (idempotência e itens)", () => {
   it("aceita idempotencyKey válida", () => {
     expect(orderInput.safeParse({ ...validOrder(), idempotencyKey: "ck_abc123" }).success).toBe(true);
@@ -118,5 +85,9 @@ describe("validação do input de encomenda (idempotência e itens)", () => {
 
   it("rejeita quantidade zero", () => {
     expect(orderInput.safeParse({ ...validOrder(), items: [{ ...validOrder().items[0], quantity: 0 }] }).success).toBe(false);
+  });
+
+  it("rejeita pagamento por transferência", () => {
+    expect(orderInput.safeParse({ ...validOrder(), paymentMethod: "transfer" }).success).toBe(false);
   });
 });

@@ -66,14 +66,8 @@ export const FALLBACK_STORE_SETTINGS: StoreSettings = {
   defaultLowStockThreshold: 5,
   maxItemQuantity: 20,
   maxItemsPerOrder: 30,
-  bankName: "Banco Atlântico",
-  bankAccountHolder: "Stefanio Elisandro Suluka Costa",
-  bankAccountNumber: "",
-  bankIban: "AO06005500005258779510183",
-  bankInstructions: "Usa o número da encomenda como referência.",
   supportEmail: "",
   supportPhone: "",
-  transferEnabled: true,
   codEnabled: true,
   customerNotificationsEnabled: true,
   orderStatusTemplate: "Olá {customerName}, a tua encomenda {orderNumber} passou para {status}. Obrigado pela confiança na AODA.",
@@ -106,24 +100,19 @@ export async function getPublicStoreSettings() {
     defaultLowStockThreshold: settings.defaultLowStockThreshold,
     maxItemQuantity: settings.maxItemQuantity,
     maxItemsPerOrder: settings.maxItemsPerOrder,
-    bankName: settings.bankName,
-    bankAccountHolder: settings.bankAccountHolder,
-    bankAccountNumber: settings.bankAccountNumber,
-    bankIban: settings.bankIban,
-    bankInstructions: settings.bankInstructions,
     supportEmail: settings.supportEmail,
     supportPhone: settings.supportPhone,
-    transferEnabled: settings.transferEnabled,
     codEnabled: settings.codEnabled,
   };
 }
 
-export async function updateStoreSettings(input: StoreSettingsInput, actor: Profile | null) {
+export type ActorProfile = Pick<Profile, "id" | "name" | "email" | "role">;
+export async function updateStoreSettings(input: StoreSettingsInput, actor: ActorProfile | null) {
   const db = await requireDb();
   await ensureStoreSettingsRow(db);
   const current = await loadStoreSettings(db);
-  if (!(input.transferEnabled ?? current.transferEnabled) && !(input.codEnabled ?? current.codEnabled)) {
-    throw new Error("Ativa pelo menos um método de pagamento.");
+  if (!(input.codEnabled ?? current.codEnabled)) {
+    throw new Error("O pagamento na entrega deve permanecer ativo.");
   }
   const updated = await db.update(storeSettings).set({
     ...input,
@@ -140,7 +129,7 @@ export type AuditLogInput = {
   metadata?: Record<string, unknown> | null;
 };
 
-export async function recordAuditLog(actor: Profile | null, input: AuditLogInput) {
+export async function recordAuditLog(actor: ActorProfile | null, input: AuditLogInput) {
   const db = getDb();
   if (!db) return;
   try {
@@ -211,8 +200,23 @@ const inventorySeed = [
   seed({ externalId: "aoda-art-series", name: "Série Estúdio 02", category: "Edições", image: image("casacos-product-9.jpg"), price: 28500, stock: 6, tag: "Série curta", colors: ["Carvão"], sizes: ["M", "L"] }),
 ];
 
-export async function upsertProfile(input: { id: string; name?: string; email: string; role?: "client" | "admin" }): Promise<Profile | undefined> { const db = getDb(); if (!db) return undefined; const result = await db.insert(profiles).values({ id: input.id, name: input.name || "Cliente AODA", email: input.email, role: input.role || "client" }).onConflictDoUpdate({ target: profiles.id, set: { name: input.name || "Cliente AODA", email: input.email, updatedAt: new Date() } }).returning(); return result[0]; }
-export async function updateProfile(input: { id: string; name?: string; email?: string; avatarUrl?: string | null; role?: "client" | "admin" }): Promise<Profile | undefined> { const db = await requireDb(); const previous = await getProfile(input.id) ?? { id: input.id, name: "Cliente AODA", email: "", role: input.role || "client", avatarUrl: null, createdAt: new Date(), updatedAt: new Date() };
+export async function upsertProfile(input: { id: string; name?: string; email: string; role?: "client" | "admin" }): Promise<Profile | undefined> { const db = getDb(); if (!db) return undefined; const result = await db.insert(profiles).values({ id: input.id, name: input.name || "Cliente AODA", email: input.email.toLowerCase(), role: input.role || "client" }).onConflictDoUpdate({ target: profiles.id, set: { name: input.name || "Cliente AODA", email: input.email.toLowerCase(), updatedAt: new Date() } }).returning(); return result[0]; }
+export async function getProfileByEmail(email: string): Promise<Profile | undefined> { const db = await requireDb(); return (await db.select().from(profiles).where(eq(profiles.email, email.trim().toLowerCase())).limit(1))[0]; }
+export async function createAuthProfile(input: { name: string; email: string; passwordHash: string; role?: "client" | "admin" }): Promise<Profile> {
+  const db = await requireDb();
+  const [created] = await db.insert(profiles).values({
+    name: input.name.trim() || "Cliente AODA",
+    email: input.email.trim().toLowerCase(),
+    passwordHash: input.passwordHash,
+    role: input.role || "client",
+  }).returning();
+  return created;
+}
+export async function updateProfilePassword(id: string, passwordHash: string): Promise<void> {
+  const db = await requireDb();
+  await db.update(profiles).set({ passwordHash, updatedAt: new Date() }).where(eq(profiles.id, id));
+}
+export async function updateProfile(input: { id: string; name?: string; email?: string; avatarUrl?: string | null; role?: "client" | "admin" }): Promise<Profile | undefined> { const db = await requireDb(); const previous = await getProfile(input.id) ?? { id: input.id, name: "Cliente AODA", email: "", passwordHash: null, role: input.role || "client", avatarUrl: null, createdAt: new Date(), updatedAt: new Date() };
   const nextName = input.name?.trim() || previous.name || "Cliente AODA";
   const nextEmail = input.email?.trim() || previous.email || "";
   const nextAvatar = input.avatarUrl !== undefined ? (input.avatarUrl?.trim() || null) : previous.avatarUrl ?? null;
@@ -371,7 +375,7 @@ export async function isProductImageReferenced(url: string) {
 }
 export async function listFavorites(userId: string) { const db = await requireDb(); const rows = await db.select({ externalId: inventoryProducts.externalId }).from(favorites).innerJoin(inventoryProducts, eq(favorites.productId, inventoryProducts.id)).where(eq(favorites.userId, userId)); return rows.map(row => row.externalId); }
 export async function toggleFavorite(userId: string, externalId: string) { const db = await requireDb(); const product = (await db.select({ id: inventoryProducts.id }).from(inventoryProducts).where(eq(inventoryProducts.externalId, externalId)).limit(1))[0]; if (!product) throw new Error("Produto não encontrado."); const existing = (await db.select({ id: favorites.id }).from(favorites).where(and(eq(favorites.userId, userId), eq(favorites.productId, product.id))).limit(1))[0]; if (existing) await db.delete(favorites).where(eq(favorites.id, existing.id)); else await db.insert(favorites).values({ userId, productId: product.id }); return listFavorites(userId); }
-export type OrderRequest = { paymentMethod: "transfer" | "cod"; customerName: string; customerEmail: string; customerPhone: string; shippingAddress: string; province: string; municipality: string; idempotencyKey?: string; items: { externalId: string; quantity: number; selectedSize: string; selectedColor: string }[] };
+export type OrderRequest = { paymentMethod: "cod"; customerName: string; customerEmail: string; customerPhone: string; shippingAddress: string; province: string; municipality: string; idempotencyKey?: string; items: { externalId: string; quantity: number; selectedSize: string; selectedColor: string }[] };
 
 function likeSearchTerm(value: string) {
   return `%${value.replace(/[\\%_]/g, "\\$&")}%`;
@@ -383,8 +387,7 @@ export async function createOrderWithInventory(userId: string | null, input: Ord
   if (requested.length > settings.maxItemsPerOrder) throw new Error(`Uma encomenda pode ter no máximo ${settings.maxItemsPerOrder} peças distintas.`);
   const overLimit = requested.find(line => line.quantity > settings.maxItemQuantity);
   if (overLimit) throw new Error(`Cada peça pode ter no máximo ${settings.maxItemQuantity} unidades por encomenda.`);
-  if (input.paymentMethod === "transfer" && !settings.transferEnabled) throw new Error("O pagamento por transferência está indisponível neste momento.");
-  if (input.paymentMethod === "cod" && !settings.codEnabled) throw new Error("O pagamento na entrega está indisponível neste momento.");
+  if (input.paymentMethod !== "cod" || !settings.codEnabled) throw new Error("O pagamento na entrega está indisponível neste momento.");
   const idempotencyKey = input.idempotencyKey?.trim();
   const cacheKey = idempotencyKey ? `${(userId || input.customerEmail).toLowerCase()}:${idempotencyKey.toLowerCase()}` : null;
 
@@ -438,7 +441,6 @@ function serializeOrder(order: Order, items: OrderItem[]) {
     orderNumber: order.orderNumber,
     status: order.status,
     paymentMethod: order.paymentMethod,
-    paymentProofPath: order.paymentProofPath,
     customerName: order.customerName,
     customerEmail: order.customerEmail,
     customerPhone: order.customerPhone,
@@ -518,12 +520,6 @@ export async function getOrderById(orderId: string): Promise<Order | undefined> 
   return (await db.select().from(orders).where(eq(orders.id, orderId)).limit(1))[0];
 }
 
-export async function setPaymentProofPath(orderId: string, path: string) {
-  const db = await requireDb();
-  const result = await db.update(orders).set({ paymentProofPath: path, updatedAt: new Date() }).where(eq(orders.id, orderId)).returning({ id: orders.id });
-  if (!result.length) throw new Error("Encomenda não encontrada.");
-}
-
 export async function getOrderStats() {
   const db = await requireDb();
   const [row] = await db.select({
@@ -573,7 +569,7 @@ export async function getOrderStats() {
   };
 }
 
-export async function updateOrderStatus(orderId: string, nextStatus: OrderStatus, actor: Profile | null = null, note?: string | null) {
+export async function updateOrderStatus(orderId: string, nextStatus: OrderStatus, actor: ActorProfile | null = null, note?: string | null) {
   const db = await requireDb();
   return db.transaction(async tx => {
     const current = (await tx.select().from(orders).where(eq(orders.id, orderId)).limit(1).for("update"))[0];
@@ -680,7 +676,7 @@ export async function listProfilesForAdmin(input: { search?: string; role?: "cli
   };
 }
 
-export async function setProfileRole(profileId: string, role: "client" | "admin", actor: Profile | null) {
+export async function setProfileRole(profileId: string, role: "client" | "admin", actor: ActorProfile | null) {
   const db = await requireDb();
   const target = (await db.select().from(profiles).where(eq(profiles.id, profileId)).limit(1))[0];
   if (!target) throw new Error("Utilizador não encontrado.");

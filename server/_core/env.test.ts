@@ -14,11 +14,18 @@ describe("ambiente do servidor", () => {
     expect(() =>
       validateServerEnvironment({
         DATABASE_URL: "not-a-url",
-        SUPABASE_URL: "https://project.supabase.co",
-        SUPABASE_ANON_KEY: "anon-key",
-        SUPABASE_SERVICE_ROLE_KEY: "service-role-key",
       }),
     ).toThrow("DATABASE_URL");
+  });
+
+  it("exige SESSION_SECRET em produção", () => {
+    expect(() =>
+      validateServerEnvironment({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
+        CORS_ALLOWED_ORIGINS: "https://app.aoda.com",
+      }),
+    ).toThrow("SESSION_SECRET");
   });
 
   it("exige CORS_ALLOWED_ORIGINS em produção", () => {
@@ -26,6 +33,7 @@ describe("ambiente do servidor", () => {
       validateServerEnvironment({
         NODE_ENV: "production",
         DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
+        SESSION_SECRET: "super-secret-key",
       }),
     ).toThrow("CORS_ALLOWED_ORIGINS");
   });
@@ -34,6 +42,7 @@ describe("ambiente do servidor", () => {
     const config = validateServerEnvironment({
       NODE_ENV: "production",
       DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
+      SESSION_SECRET: "super-secret-key",
       CORS_ALLOWED_ORIGINS: "https://app.aoda.com",
     });
     expect(config.NODE_ENV).toBe("production");
@@ -45,6 +54,7 @@ describe("ambiente do servidor", () => {
       validateServerEnvironment({
         NODE_ENV: "production",
         DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
+        SESSION_SECRET: "super-secret-key",
         CORS_ALLOWED_ORIGINS: "*",
       }),
     ).toThrow("CORS_ALLOWED_ORIGINS");

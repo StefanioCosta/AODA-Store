@@ -59,19 +59,15 @@ export function validateServerEnvironment(env: Record<string, string | undefined
     NODE_ENV: env.NODE_ENV ?? "development",
     PORT: env.PORT ?? "3001",
     DATABASE_URL: env.DATABASE_URL?.trim() || undefined,
-    SUPABASE_URL: env.SUPABASE_URL?.trim() || env.VITE_SUPABASE_URL?.trim() || undefined,
-    SUPABASE_ANON_KEY: env.SUPABASE_ANON_KEY?.trim() || env.VITE_SUPABASE_ANON_KEY?.trim() || undefined,
-    SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY?.trim() || undefined,
-    SUPABASE_STORAGE_BUCKET: env.SUPABASE_STORAGE_BUCKET?.trim() || "product-images",
+    SESSION_SECRET: env.SESSION_SECRET?.trim() || undefined,
+    UPLOADS_DIR: env.UPLOADS_DIR?.trim() || "uploads",
     TWILIO_ACCOUNT_SID: env.TWILIO_ACCOUNT_SID?.trim() || undefined,
     TWILIO_AUTH_TOKEN: env.TWILIO_AUTH_TOKEN?.trim() || undefined,
     TWILIO_WHATSAPP_FROM: env.TWILIO_WHATSAPP_FROM?.trim()?.replace(/^whatsapp:/, "") || undefined,
     OWNER_WHATSAPP_TO: env.OWNER_WHATSAPP_TO?.trim()?.replace(/^whatsapp:/, "") || undefined,
     TWILIO_CONTENT_SID_NEW_ORDER: env.TWILIO_CONTENT_SID_NEW_ORDER?.trim() || undefined,
     TWILIO_CONTENT_SID_LOW_STOCK: env.TWILIO_CONTENT_SID_LOW_STOCK?.trim() || undefined,
-    TWILIO_CONTENT_SID_PROOF: env.TWILIO_CONTENT_SID_PROOF?.trim() || undefined,
     TWILIO_CONTENT_SID_CUSTOMER_STATUS: env.TWILIO_CONTENT_SID_CUSTOMER_STATUS?.trim() || undefined,
-    ADMIN_MFA_REQUIRED: env.ADMIN_MFA_REQUIRED ?? "true",
     RATE_LIMIT_PER_MINUTE: env.RATE_LIMIT_PER_MINUTE ?? "500",
     TRUST_PROXY: env.TRUST_PROXY ?? "1",
     CORS_ALLOWED_ORIGINS: getAllowedOrigins(env.CORS_ALLOWED_ORIGINS),
@@ -79,6 +75,10 @@ export function validateServerEnvironment(env: Record<string, string | undefined
 
   if (normalized.NODE_ENV === "production" && !normalized.DATABASE_URL) {
     throw new Error("Missing required environment variable: DATABASE_URL");
+  }
+
+  if (normalized.NODE_ENV === "production" && !normalized.SESSION_SECRET) {
+    throw new Error("Missing required environment variable: SESSION_SECRET");
   }
 
   if (normalized.NODE_ENV === "production" && !env.CORS_ALLOWED_ORIGINS?.trim()) {
@@ -108,10 +108,6 @@ export function validateServerEnvironment(env: Record<string, string | undefined
     } catch {
       throw new Error("DATABASE_URL must be a valid PostgreSQL URL");
     }
-  }
-
-  if (normalized.SUPABASE_URL && !/^https?:\/\//.test(normalized.SUPABASE_URL)) {
-    throw new Error("SUPABASE_URL must be a valid URL");
   }
 
   return normalized;

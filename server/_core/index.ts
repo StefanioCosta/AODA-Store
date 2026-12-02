@@ -1,4 +1,5 @@
 import express from "express";
+import fs from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +7,7 @@ import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { checkDatabaseHealth } from "../db";
+import { UPLOADS_ROOT } from "../storage";
 import { validateServerEnvironment } from "./env";
 import { createRateLimiter } from "./rateLimit";
 
@@ -30,9 +32,11 @@ async function startServer() {
   logger.info("[Server Init]", {
     isProduction,
     hasDatabaseUrl: Boolean(env.DATABASE_URL),
-    hasSupabaseUrl: Boolean(env.SUPABASE_URL),
-    hasServiceRoleKey: Boolean(env.SUPABASE_SERVICE_ROLE_KEY),
+    hasSessionSecret: Boolean(env.SESSION_SECRET),
+    uploadsDir: UPLOADS_ROOT,
   });
+
+  fs.mkdirSync(UPLOADS_ROOT, { recursive: true });
 
   app.disable("x-powered-by");
   app.set("trust proxy", Number(env.TRUST_PROXY || 1));
@@ -40,6 +44,7 @@ async function startServer() {
     const origin = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
     if (origin && allowedOrigins.has(origin)) {
       res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
     }
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
@@ -108,11 +113,8 @@ async function startServer() {
     }
   });
 
-  app.use("/api/trpc", (req, res, next) => {
-    const isProofUpload = req.originalUrl.includes("orders.uploadProof");
-    const parser = express.json({ limit: isProofUpload ? "8mb" : "12mb" });
-    parser(req, res, next);
-  });
+  app.use("/uploads", express.static(UPLOADS_ROOT, { maxAge: "30d" }));
+  app.use("/api/trpc", express.json({ limit: "12mb" }));
   app.use("/api/trpc", express.urlencoded({ extended: true, limit: "8mb" }));
   app.use("/api/trpc", createExpressMiddleware({ router: appRouter, createContext }));
 
@@ -136,10 +138,6 @@ async function startServer() {
     if (!env.DATABASE_URL) {
       logger.warn("DATABASE_URL não configurado");
       logger.warn("Banco de dados indisponível");
-    }
-    if (!env.SUPABASE_SERVICE_ROLE_KEY) {
-      logger.warn("SUPABASE_SERVICE_ROLE_KEY não configurado");
-      logger.warn("Admin operations will not work");
     }
   });
 }
