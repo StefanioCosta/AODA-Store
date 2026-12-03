@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: aoda-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: aoda_local_password
+      POSTGRES_DB: aoda_store
+    ports:
+      - "5432:5432"
+    volumes:
+      - aoda_pgdata:/var/lib/postgresql/data
+
+volumes:
+  aoda_pgdata:
