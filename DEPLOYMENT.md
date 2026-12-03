@@ -1,5 +1,7 @@
 # AODA — Guia de produção
 
+> **Documento histórico (2026-11-22).** Refere-se à arquitetura antiga com Supabase Auth/Storage/MFA, comprovativos e dados bancários, que já não existem no código. Para o estado atual usa o [`README.md`](README.md).
+
 Documento de referência para colocar a AODA Store em produção. Passos operacionais, variáveis de ambiente, configurações de deploy, migrações do Supabase e monitorização.
 
 ---

@@ -1,5 +1,13 @@
 # AODA Store — Análise de segurança, sessões, login e painéis
 
+> **Atualização 2026-12-03 — estado atual do código:** a arquitetura é autónoma. Não há Supabase SDK, Supabase Auth, MFA/2FA, comprovativos de pagamento nem dados bancários no checkout. A autenticação usa `profiles` + `scrypt` + JWT de 24 h num cookie `HttpOnly`/`SameSite=Lax`; os uploads são locais em `uploads/`; o checkout só suporta pagamento na entrega.
+>
+> O painel `/admin` tem **oito abas acessíveis**: Visão geral, Operações, Produtos, Categorias, Encomendas, Clientes, Auditoria e Definições. Operações e Auditoria foram ligadas à navegação e o botão “Auditoria” de Operações passou a funcionar. O checkbox de pagamento na entrega foi substituído por texto informativo, porque o método é obrigatório e não pode ser desativado. A integração WhatsApp mostra o estado no painel de Definições; sem `TWILIO_*`, os envios ficam `skipped`.
+>
+> O `.env.local` local foi limpo: sem `NODE_ENV=production`, sem CORS duplicado, sem analytics vazio e com bloco Twilio documentado. `.env.local` está `chmod 600`, não está versionado, e `uploads/` passou a estar no `.gitignore`.
+>
+> As secções abaixo são **histórico da auditoria de 2026-11-22** e referem-se à versão antiga com Supabase. Para o estado atual, usa o [`README.md`](../README.md).
+
 Data: 2026-11-22. Escopo: `client/`, `server/`, `drizzle/`, `docs/` e configuração de deploy. Análise estática + testes automatizados; não foi feito teste de intrusão em produção.
 
 ## 1. Resumo executivo

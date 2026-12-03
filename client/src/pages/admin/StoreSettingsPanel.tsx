@@ -41,6 +41,7 @@ function parseInteger(value: string, label: string, minimum = 0) {
 export default function StoreSettingsPanel() {
   const utils = trpc.useUtils();
   const query = trpc.settings.get.useQuery();
+  const integration = trpc.settings.notificationsStatus.useQuery();
   const update = trpc.settings.update.useMutation();
   const [form, setForm] = useState<SettingsForm | null>(null);
 
@@ -66,7 +67,6 @@ export default function StoreSettingsPanel() {
         customerNotificationsEnabled: form.customerNotificationsEnabled,
         orderStatusTemplate: form.orderStatusTemplate.trim(),
       };
-      if (!payload.codEnabled) throw new Error("O pagamento na entrega deve permanecer ativo.");
       if (payload.orderStatusTemplate.length < 10) throw new Error("O modelo de mensagem deve ter pelo menos 10 caracteres.");
       await update.mutateAsync(payload);
       await Promise.all([utils.settings.get.invalidate(), utils.settings.public.invalidate()]);
@@ -104,7 +104,7 @@ export default function StoreSettingsPanel() {
         <div className="settings-group">
           <h3>Pagamento</h3>
           <div className="settings-checks">
-            <label><input type="checkbox" checked={form.codEnabled} onChange={(event) => setField("codEnabled", event.target.checked)} /> Aceitar pagamento na entrega</label>
+            <p className="admin-muted"><strong>Pagamento na entrega</strong> — método único ativo. A loja não processa pagamentos online, por isso esta opção não pode ser desativada.</p>
           </div>
         </div>
         <div className="settings-group">
@@ -115,6 +115,10 @@ export default function StoreSettingsPanel() {
             <label className="wide">Modelo de mensagem ao cliente<textarea value={form.orderStatusTemplate} onChange={(event) => setField("orderStatusTemplate", event.target.value)} /><small>Variáveis disponíveis: {"{customerName}"}, {"{orderNumber}"}, {"{status}"}.</small></label>
           </div>
           <div className="settings-checks"><label><input type="checkbox" checked={form.customerNotificationsEnabled} onChange={(event) => setField("customerNotificationsEnabled", event.target.checked)} /> Enviar notificações automáticas de estado por WhatsApp</label></div>
+          <p className="admin-muted">
+            Integração WhatsApp: {integration.isLoading ? "a verificar…" : integration.data?.customerNotificationsConfigured ? "Twilio configurado" : "não configurada"}.{" "}
+            {!integration.isLoading && !integration.data?.customerNotificationsConfigured && "Sem as variáveis TWILIO_* no servidor, os envios ficam registados como skipped."}
+          </p>
         </div>
         <div className="admin-form-actions"><button type="button" className="button button-teal" onClick={() => void save()} disabled={update.isPending}>{update.isPending ? <Loader2 className="animate-spin" size={17} /> : <Save size={17} />} Guardar definições</button></div>
       </div>

@@ -4,7 +4,7 @@ import { createAuthProfile, createCategory, createInventoryProduct, createOrderW
 import { deleteProductImage, storagePut } from "./storage";
 import { clearSessionCookie, hashPassword, setSessionCookie, signSessionToken, verifyPassword } from "./_core/auth";
 import { toPublicProfile } from "./_core/context";
-import { notifyCustomerWhatsApp, notifyOwner, renderCustomerMessage } from "./_core/notification";
+import { getWhatsAppIntegrationStatus, notifyCustomerWhatsApp, notifyOwner, renderCustomerMessage } from "./_core/notification";
 import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { systemRouter } from "./_core/systemRouter";
 
@@ -183,6 +183,7 @@ export const appRouter = router({
       }
     }),
     get: adminProcedure.query(async () => getStoreSettings()),
+    notificationsStatus: adminProcedure.query(() => getWhatsAppIntegrationStatus()),
     update: adminProcedure.input(storeSettingsInput).mutation(async ({ ctx, input }) => {
       try {
         const settings = await updateStoreSettings(input, ctx.user);

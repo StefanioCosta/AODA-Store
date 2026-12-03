@@ -1,5 +1,5 @@
 /** AODA Editorial Matéria Viva — estúdio de catálogo, reservado a perfis administradores. */
-import { Box, ChevronRight, LayoutDashboard, LockKeyhole, RefreshCw, Settings, Shapes, ShoppingBag, UsersRound } from "lucide-react";
+import { BarChart3, Box, ChevronRight, LayoutDashboard, LockKeyhole, RefreshCw, ScrollText, Settings, Shapes, ShoppingBag, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { Link, Redirect, useLocation } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -8,19 +8,23 @@ import { aodaAsset } from "@/lib/assets";
 import { loginPathFor } from "@/lib/authRedirect";
 import { toast } from "sonner";
 import Dashboard from "./admin/Dashboard";
+import Operations from "./admin/Operations";
 import Products from "./admin/Products";
 import Categories from "./admin/Categories";
 import Orders from "./admin/Orders";
 import Customers from "./admin/Customers";
+import Audit from "./admin/Audit";
 import StoreSettingsPanel from "./admin/StoreSettingsPanel";
 import type { OrderStatus } from "./admin/types";
 
 const nav = [
   [LayoutDashboard, "Visão geral"],
+  [BarChart3, "Operações"],
   [Box, "Produtos"],
   [Shapes, "Categorias"],
   [ShoppingBag, "Encomendas"],
   [UsersRound, "Clientes"],
+  [ScrollText, "Auditoria"],
   [Settings, "Definições"],
 ] as const;
 
@@ -110,10 +114,12 @@ function AdminWorkspace({ logout, adminName, adminEmail, onRefresh }: { logout: 
           </div>
         </header>
         {tab === "Visão geral" ? <Dashboard onNavigate={setTab} onOpenOrders={openOrders} /> :
+          tab === "Operações" ? <Operations onNavigate={setTab} onOpenOrders={openOrders} /> :
           tab === "Produtos" ? <Products newSignal={newProductSignal} /> :
           tab === "Categorias" ? <Categories /> :
           tab === "Encomendas" ? <Orders initialSearch={orderFilter.search} initialStatus={orderFilter.status} onSearchChange={(value) => setOrderFilter((current) => ({ ...current, search: value }))} onStatusChange={(value) => setOrderFilter((current) => ({ ...current, status: value }))} /> :
           tab === "Clientes" ? <Customers onViewOrders={openOrders} /> :
+          tab === "Auditoria" ? <Audit /> :
           <StoreSettingsPanel />}
       </main>
     </div>

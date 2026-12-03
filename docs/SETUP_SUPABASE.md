@@ -1,5 +1,7 @@
 # 🚀 Setup Supabase — AODA Store
 
+> **Documento obsoleto.** O código atual não usa Supabase SDK/Auth/Storage. Podes usar um PostgreSQL alojado no Supabase apenas como base de dados através de `DATABASE_URL`, mas não precisas de chaves Supabase nem de configurar Auth/Storage. Para o estado atual usa o [`README.md`](../README.md).
+
 Guia completo para configurar Supabase no projeto. Este documento consolida os passos, validações de segurança e troubleshooting.
 
 ---

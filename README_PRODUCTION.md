@@ -1,5 +1,7 @@
 # AODA Store — Checklist manual de produção
 
+> **Documento histórico (2026-11-22).** Refere-se à arquitetura antiga com Supabase Auth/Storage/MFA, comprovativos e dados bancários, que já não existem no código. Para o estado atual usa o [`README.md`](README.md).
+
 Este documento reúne os passos manuais que tens de fazer fora do código para colocar a AODA Store em produção com segurança.
 
 > Importante: o código já está preparado para receber as configurações reais. O que falta é a parte externa do ambiente: Supabase, domínio, proxy, SSL e Twilio.

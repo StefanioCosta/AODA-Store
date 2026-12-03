@@ -27,6 +27,16 @@ function twilioWhatsAppConfig() {
   return { ...credentials, to };
 }
 
+export function getWhatsAppIntegrationStatus() {
+  const credentials = Boolean(twilioCredentials());
+  return {
+    customerNotificationsConfigured: credentials,
+    ownerNotificationsConfigured: Boolean(twilioWhatsAppConfig()),
+    customerTemplateConfigured: Boolean(process.env.TWILIO_CONTENT_SID_CUSTOMER_STATUS?.trim()),
+    orderTemplatesConfigured: Boolean(process.env.TWILIO_CONTENT_SID_NEW_ORDER?.trim() && process.env.TWILIO_CONTENT_SID_LOW_STOCK?.trim()),
+  };
+}
+
 function twilioTemplateFor(notification: OwnerNotification): TwilioTemplateOptions | null {
   const templateKey = notification.templateKey ?? (notification.title.toLowerCase().includes("nova encomenda") ? "new-order" : notification.title.toLowerCase().includes("stock baixo") ? "low-stock" : notification.title.toLowerCase().includes("comprovativo") ? "proof" : undefined);
   if (!templateKey) return null;

@@ -1,5 +1,7 @@
 # 🔐 Validação de Segurança — Supabase + Frontend
 
+> **Documento histórico.** Refere-se à arquitetura antiga com Supabase Auth/Storage. O código atual usa autenticação própria por cookie HttpOnly e armazenamento local em `uploads/`. Para o estado atual usa o [`README.md`](../README.md).
+
 Checklist para garantir que não há vazamento de credenciais sensíveis ao frontend.
 
 ---

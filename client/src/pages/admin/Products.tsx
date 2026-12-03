@@ -39,6 +39,9 @@ function parseInteger(value: string, label: string, minimum = 0) {
 function StockEditor({ product, onSaved }: { product: AdminProduct; onSaved: () => void }) {
   const [stock, setStock] = useState(String(product.stock));
   const setStockMutation = trpc.inventory.setStock.useMutation();
+  useEffect(() => {
+    setStock(String(product.stock));
+  }, [product.stock]);
   const save = async () => {
     try {
       const value = parseInteger(stock, "o stock");
@@ -118,7 +121,11 @@ export default function Products({ newSignal = 0 }: { newSignal?: number }) {
   };
 
   useEffect(() => {
-    if (newSignal > 0) void reset();
+    if (newSignal <= 0) return;
+    const hasFormChanges = Object.entries(form).some(([key, value]) => value !== BLANK_FORM[key as keyof ProductForm]);
+    const hasUnsavedWork = Boolean(editing) || images.length > 0 || sessionUploads.length > 0 || hasFormChanges;
+    if (hasUnsavedWork && !window.confirm("Descartar as alterações por guardar e começar uma nova peça?")) return;
+    void reset();
   }, [newSignal]);
 
   const selectImages = async (event: React.ChangeEvent<HTMLInputElement>) => {

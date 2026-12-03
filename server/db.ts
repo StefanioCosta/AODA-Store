@@ -477,8 +477,13 @@ export async function listOrdersForUser(userId: string) {
   return rows.map(order => serializeOrder(order, items.get(order.id) ?? []));
 }
 
+function startOfDay(value: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00+01:00`) : new Date(value);
+}
+
 function endOfDay(value: string) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T23:59:59.999Z`) : new Date(value);
+  // Angola usa UTC+1 durante todo o ano; os filtros de data são dias locais da loja.
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T23:59:59.999+01:00`) : new Date(value);
 }
 
 export async function listOrdersForAdmin(input: OrderListInput = {}) {
@@ -499,7 +504,7 @@ export async function listOrdersForAdmin(input: OrderListInput = {}) {
     if (searchCondition) conditions.push(searchCondition);
   }
   if (input.from) {
-    const from = new Date(input.from);
+    const from = startOfDay(input.from);
     if (!Number.isNaN(from.getTime())) conditions.push(gte(orders.createdAt, from));
   }
   if (input.to) {
