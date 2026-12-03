@@ -1,4 +1,4 @@
-import { AlertTriangle, BarChart3, Box, CheckCircle2, ChevronRight, CreditCard, PackagePlus, Shapes, ShoppingBag } from "lucide-react";
+import { AlertTriangle, Box, CheckCircle2, ChevronRight, CreditCard, PackagePlus, Settings, Shapes, ShoppingBag } from "lucide-react";
 import { formatKz } from "@/data/catalog";
 import { trpc } from "@/lib/trpc";
 import { aodaAsset } from "@/lib/assets";
@@ -37,8 +37,8 @@ export default function Dashboard({ onNavigate, onOpenOrders }: { onNavigate: (t
           <div className="quick-actions">
             <button onClick={() => onNavigate("Produtos")}><PackagePlus size={18} /><span><strong>Adicionar uma peça</strong><small>Roupa, casaco, acessório ou objeto</small></span><ChevronRight size={18} /></button>
             <button onClick={() => onNavigate("Categorias")}><Shapes size={18} /><span><strong>Organizar categorias</strong><small>Define como a coleção é descoberta</small></span><ChevronRight size={18} /></button>
-            <button onClick={() => onNavigate("Encomendas")}><ShoppingBag size={18} /><span><strong>Rever encomendas</strong><small>Confirmar pagamentos e entregas</small></span><ChevronRight size={18} /></button>
-            <button onClick={() => onNavigate("Operações")}><BarChart3 size={18} /><span><strong>Painel operacional</strong><small>Ver receita, ticket médio e mais vendidos</small></span><ChevronRight size={18} /></button>
+            <button onClick={() => onNavigate("Encomendas")}><ShoppingBag size={18} /><span><strong>Rever encomendas</strong><small>Confirmar entregas e estados</small></span><ChevronRight size={18} /></button>
+            <button onClick={() => onNavigate("Definições")}><Settings size={18} /><span><strong>Definições da loja</strong><small>Portes, limites e contacto</small></span><ChevronRight size={18} /></button>
           </div>
         </article>
         <article className="admin-panel collection-status">
