@@ -1,7 +1,7 @@
 /** AODA Editorial Matéria Viva — estúdio de catálogo, reservado a perfis administradores. */
 import { BarChart3, Box, ChevronRight, LayoutDashboard, LockKeyhole, RefreshCw, ScrollText, Settings, Shapes, ShoppingBag, UsersRound } from "lucide-react";
 import { useState } from "react";
-import { Link, Redirect, useLocation } from "wouter";
+import { Link, Redirect, useLocation, useSearch } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useSession } from "@/contexts/SessionContext";
 import { aodaAsset } from "@/lib/assets";
@@ -64,8 +64,9 @@ function AdminAccess({ title, message, onLogout, onRetry }: { title: string; mes
 }
 
 function AdminWorkspace({ logout, adminName, adminEmail, onRefresh }: { logout: () => Promise<void>; adminName: string; adminEmail: string; onRefresh: () => void }) {
-  const [location, setLocation] = useLocation();
-  const requestedTab = new URLSearchParams(location.split("?")[1] ?? "").get("tab");
+  const [, setLocation] = useLocation();
+  const search = useSearch();
+  const requestedTab = new URLSearchParams(search).get("tab");
   const tab = TABS.includes(requestedTab ?? "") ? requestedTab! : TABS[0];
   const [orderFilter, setOrderFilter] = useState<{ search: string; status: OrderStatus | null }>({ search: "", status: null });
   const [newProductSignal, setNewProductSignal] = useState(0);

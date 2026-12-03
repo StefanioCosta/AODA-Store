@@ -1,7 +1,7 @@
 /** AODA Editorial Matéria Viva — catálogo pesquisável, guardável e aberto a várias categorias. */
 import { ArrowUpRight, Heart, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useSearch } from "wouter";
 import { formatKz, type Product, type ProductCategory } from "@/data/catalog";
 import { SiteHeader } from "@/components/SiteHeader";
 import { useStore } from "@/contexts/StoreContext";
@@ -11,10 +11,10 @@ import { RemoteImage } from "@/components/RemoteImage";
 import { buildOrganizationSchema, buildProductSchema, getPageMeta, SeoMeta } from "@/lib/seo";
 
 export default function Shop() {
-  const [location] = useLocation();
+  const queryString = useSearch();
   const { favorites, isFavorite, toggleFavorite } = useStore();
   const { products, categories } = useCatalog();
-  const params = new URLSearchParams(location.split("?")[1] || "");
+  const params = new URLSearchParams(queryString);
   const queryCategory = params.get("category") as ProductCategory | null;
   const focusProductId = params.get("focus");
   const focusProduct = products.find((product) => product.id === focusProductId) ?? null;
