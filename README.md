@@ -205,6 +205,7 @@ Acesso reservado a perfis com `role = 'admin'`. O servidor protege todas as oper
 - Rotaciona `SESSION_SECRET`, `TWILIO_AUTH_TOKEN` e a password de `DATABASE_URL` após qualquer partilha de `.env.local`.
 - Nunca exponhas `DATABASE_URL`, `SESSION_SECRET` ou tokens Twilio em variáveis `VITE_*`.
 - Confirma que `.env.local` está com `chmod 600` e que `uploads/` não vai para o Git.
+- O CI corre `pnpm audit --prod --audit-level=high`; mantém as dependências de produção sem vulnerabilidades conhecidas.
 - O workflow `.github/workflows/healthcheck.yml` usa o secret `APP_HEALTH_URL` (ex.: `https://www.seu-dominio.com/api/health`). Sem esse secret, o workflow termina com aviso sem falhar.
 
 ### Recuperação de password
