@@ -69,8 +69,11 @@ export function validateServerEnvironment(env: Record<string, string | undefined
     TWILIO_CONTENT_SID_LOW_STOCK: env.TWILIO_CONTENT_SID_LOW_STOCK?.trim() || undefined,
     TWILIO_CONTENT_SID_CUSTOMER_STATUS: env.TWILIO_CONTENT_SID_CUSTOMER_STATUS?.trim() || undefined,
     RATE_LIMIT_PER_MINUTE: env.RATE_LIMIT_PER_MINUTE ?? "500",
-    TRUST_PROXY: env.TRUST_PROXY ?? "1",
+    TRUST_PROXY: env.TRUST_PROXY ?? "0",
     CORS_ALLOWED_ORIGINS: getAllowedOrigins(env.CORS_ALLOWED_ORIGINS),
+    CSP_SCRIPT_SRC: env.CSP_SCRIPT_SRC?.trim() || "",
+    CSP_CONNECT_SRC: env.CSP_CONNECT_SRC?.trim() || "",
+    AUTO_SEED_INVENTORY: env.AUTO_SEED_INVENTORY?.trim() === "true",
   };
 
   if (normalized.NODE_ENV === "production" && !normalized.DATABASE_URL) {
@@ -86,10 +89,13 @@ export function validateServerEnvironment(env: Record<string, string | undefined
   }
 
   if (normalized.NODE_ENV === "production") {
+    if (normalized.CORS_ALLOWED_ORIGINS.includes("*")) {
+      throw new Error("CORS_ALLOWED_ORIGINS não pode conter wildcard");
+    }
     const invalidOrigins = normalized.CORS_ALLOWED_ORIGINS.filter((origin) => {
       try {
         const parsed = new URL(origin);
-        return !["http:", "https:"].includes(parsed.protocol);
+        return !["http:", "https:"].includes(parsed.protocol) || parsed.origin !== origin;
       } catch {
         return true;
       }
@@ -97,6 +103,10 @@ export function validateServerEnvironment(env: Record<string, string | undefined
     if (invalidOrigins.length) {
       throw new Error("CORS_ALLOWED_ORIGINS deve conter apenas origens http(s) válidas");
     }
+  }
+
+  if (!/^\d+$/.test(normalized.TRUST_PROXY)) {
+    throw new Error("TRUST_PROXY deve ser um número inteiro de hops (0 = sem proxy)");
   }
 
   if (normalized.DATABASE_URL) {

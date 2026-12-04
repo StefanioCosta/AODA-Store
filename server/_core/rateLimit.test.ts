@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRateLimiter, shouldSkipRateLimitRequest } from "./rateLimit";
+import { createAttemptLimiter, createRateLimiter, normalizeAuthEmail, shouldSkipRateLimitRequest } from "./rateLimit";
 
 describe("rate limiter do servidor", () => {
   it("ignora requests de Vite/HMR e assets do frontend", () => {
@@ -32,5 +32,23 @@ describe("rate limiter do servidor", () => {
     expect(limiter(request("1.1.1.1"), 1_000).allowed).toBe(true);
     expect(limiter(request("2.2.2.2"), 1_001).allowed).toBe(true);
     expect(limiter(request("3.3.3.3"), 1_002).allowed).toBe(false);
+  });
+});
+
+describe("limiter de tentativas de autenticação", () => {
+  it("bloqueia após o máximo e liberta quando a janela expira", () => {
+    const limiter = createAttemptLimiter({ maxAttempts: 2, windowMs: 1_000 });
+    const start = 10_000;
+
+    expect(limiter.isBlocked("ip:1", start)).toBe(false);
+    limiter.recordAttempt("ip:1", start);
+    limiter.recordAttempt("ip:1", start + 100);
+    expect(limiter.isBlocked("ip:1", start + 200)).toBe(true);
+    expect(limiter.retryAfterMs("ip:1", start + 200)).toBe(800);
+    expect(limiter.isBlocked("ip:1", start + 1_100)).toBe(false);
+  });
+
+  it("normaliza e-mails para chaves estáveis", () => {
+    expect(normalizeAuthEmail("  Ana@Exemplo.COM ")).toBe("ana@exemplo.com");
   });
 });

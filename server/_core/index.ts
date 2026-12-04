@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import express from "express";
 import fs from "node:fs";
 import { createServer } from "node:http";
@@ -6,17 +7,25 @@ import { fileURLToPath } from "node:url";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
-import { checkDatabaseHealth } from "../db";
+import { checkDatabaseHealth, ensureInventorySeed } from "../db";
 import { UPLOADS_ROOT } from "../storage";
 import { validateServerEnvironment } from "./env";
 import { createRateLimiter } from "./rateLimit";
+import { buildContentSecurityPolicy } from "./security";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const env = validateServerEnvironment(process.env);
 const allowedOrigins = new Set(env.CORS_ALLOWED_ORIGINS);
-const rateLimiter = createRateLimiter({ maxRequestsPerMinute: Number(env.RATE_LIMIT_PER_MINUTE || 500) });
+const rateLimitPerMinute = Number(env.RATE_LIMIT_PER_MINUTE);
+const rateLimiter = createRateLimiter({
+  maxRequestsPerMinute: Number.isFinite(rateLimitPerMinute) && rateLimitPerMinute > 0 ? rateLimitPerMinute : 500,
+});
+const contentSecurityPolicy = buildContentSecurityPolicy({
+  scriptSrc: env.CSP_SCRIPT_SRC,
+  connectSrc: env.CSP_CONNECT_SRC,
+});
 
 const logger = {
   info: (...args: unknown[]) => console.log("[server]", ...args),
@@ -39,8 +48,12 @@ async function startServer() {
   fs.mkdirSync(UPLOADS_ROOT, { recursive: true });
 
   app.disable("x-powered-by");
-  app.set("trust proxy", Number(env.TRUST_PROXY || 1));
+  app.set("trust proxy", Number(env.TRUST_PROXY));
   app.use((req, res, next) => {
+    const incomingRequestId = req.headers["x-request-id"];
+    const requestId = (Array.isArray(incomingRequestId) ? incomingRequestId[0] : incomingRequestId)?.trim() || crypto.randomUUID();
+    res.setHeader("X-Request-Id", requestId);
+
     const origin = typeof req.headers.origin === "string" ? req.headers.origin : undefined;
     if (origin && allowedOrigins.has(origin)) {
       res.setHeader("Access-Control-Allow-Origin", origin);
@@ -48,7 +61,7 @@ async function startServer() {
     }
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,X-Requested-With");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization,X-Requested-With,X-Request-Id");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -58,10 +71,7 @@ async function startServer() {
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     if (isProduction) {
       res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-      res.setHeader(
-        "Content-Security-Policy",
-        "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https:; media-src 'self' https:; worker-src 'self' blob:",
-      );
+      res.setHeader("Content-Security-Policy", contentSecurityPolicy);
     }
 
     if (req.method === "OPTIONS") {
@@ -131,9 +141,19 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
+  if (env.AUTO_SEED_INVENTORY) {
+    try {
+      await ensureInventorySeed();
+      logger.info("[Seed] Catálogo base garantido (idempotente).");
+    } catch (error) {
+      logger.error("[Seed] Falha ao garantir o catálogo base:", error);
+    }
+  }
+
   const port = Number(env.PORT || 3001);
   server.listen(port, "0.0.0.0", () => {
     logger.info(`Server running on http://localhost:${port}/`);
+    logger.info("[Server Init] trustProxy:", Number(env.TRUST_PROXY));
 
     if (!env.DATABASE_URL) {
       logger.warn("DATABASE_URL não configurado");

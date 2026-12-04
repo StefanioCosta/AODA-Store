@@ -33,8 +33,70 @@ export function shouldSkipRateLimitRequest(req: RequestLike) {
   return false;
 }
 
-function getClientIp(req: RequestLike) {
+export function getClientIp(req: RequestLike) {
   return req.ip || req.socket?.remoteAddress || "unknown";
+}
+
+export type AttemptLimiterOptions = {
+  maxAttempts?: number;
+  windowMs?: number;
+};
+
+const defaultAttemptOptions: Required<AttemptLimiterOptions> = {
+  maxAttempts: 5,
+  windowMs: 15 * 60_000,
+};
+
+/**
+ * Limiter de tentativas (login/registo). É intencionalmente stateful e em
+ * memória: a app deve correr num único processo Node.
+ */
+export function createAttemptLimiter(options: AttemptLimiterOptions = {}) {
+  const config = { ...defaultAttemptOptions, ...options };
+  const buckets = new Map<string, { count: number; windowStart: number }>();
+
+  function prune(now: number) {
+    if (buckets.size < 10_000) return;
+    buckets.forEach((bucket, key) => {
+      if (now - bucket.windowStart >= config.windowMs) buckets.delete(key);
+    });
+  }
+
+  function getBucket(key: string, now: number) {
+    const bucket = buckets.get(key);
+    if (!bucket || now - bucket.windowStart >= config.windowMs) {
+      return { count: 0, windowStart: now };
+    }
+    return bucket;
+  }
+
+  return {
+    isBlocked(key: string, now = Date.now()) {
+      return getBucket(key, now).count >= config.maxAttempts;
+    },
+    retryAfterMs(key: string, now = Date.now()) {
+      const bucket = getBucket(key, now);
+      return bucket.count >= config.maxAttempts
+        ? Math.max(config.windowMs - (now - bucket.windowStart), 0)
+        : 0;
+    },
+    recordAttempt(key: string, now = Date.now()) {
+      prune(now);
+      const bucket = getBucket(key, now);
+      bucket.count += 1;
+      buckets.set(key, bucket);
+    },
+    reset(key: string) {
+      buckets.delete(key);
+    },
+    clear() {
+      buckets.clear();
+    },
+  };
+}
+
+export function normalizeAuthEmail(email: string) {
+  return email.trim().toLowerCase();
 }
 
 export function createRateLimiter(options: RateLimitOptions = {}) {

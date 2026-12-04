@@ -55,12 +55,12 @@ function twilioTemplateFor(notification: OwnerNotification): TwilioTemplateOptio
   const customerName = notification.variables?.customer_name ?? notification.content.match(/(?:^|\s)([A-ZÀ-ÖØ-Ý][a-zà-öø-ÿ]+(?:\s+[A-ZÀ-ÖØ-Ý][a-zà-öø-ÿ]+)*)/)?.[0]?.trim() ?? "Cliente";
 
   const variables = {
-    ...(notification.variables ?? {}),
     order_number: orderNumber,
     customer_name: customerName,
     message: notification.content,
     "1": notification.title,
     "2": notification.content,
+    ...(notification.variables ?? {}),
   };
 
   return { contentSid: sid, contentVariables: variables };

@@ -28,9 +28,9 @@ Copia `.env.local.example` para `.env.local` e preenche os valores reais. **Nunc
 | `SUPABASE_SERVICE_ROLE_KEY` | Sim | Chave service role — **nunca expor no frontend** |
 | `SUPABASE_STORAGE_BUCKET` | Não | Bucket de imagens de produtos (default: `product-images`) |
 | `VITE_WHATSAPP_NUMBER` | Sim (checkout) | Número público de WhatsApp (`244900000000`) |
-| `VITE_BANK_NAME` | Sim (checkout) | Banco público (`Banco Atlântico`) |
-| `VITE_BANK_ACCOUNT_HOLDER` | Sim (checkout) | Titular da conta pública (`Stefanio Elisandro Suluka Costa`) |
-| `VITE_BANK_IBAN` | Sim (checkout) | IBAN público oficial (`AO06005500005258779510183`) |
+| `VITE_BANK_NAME` | Sim (checkout) | Banco público (`Banco de Exemplo`) |
+| `VITE_BANK_ACCOUNT_HOLDER` | Sim (checkout) | Titular da conta pública (`Titular da Conta`) |
+| `VITE_BANK_IBAN` | Sim (checkout) | IBAN público oficial (`AO00000000000000000000000`) |
 | `DATABASE_URL` | Sim em produção | Ligação Postgres direta / pooler Supabase (porta 5432 ou 6543) |
 | `NODE_ENV` | Sim em produção | Define o ambiente (`production` em live) |
 | `PORT` | Sim em produção | Porta do servidor Node (default: `3001`) |

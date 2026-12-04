@@ -59,4 +59,21 @@ describe("ambiente do servidor", () => {
       }),
     ).toThrow("CORS_ALLOWED_ORIGINS");
   });
+
+  it("usa TRUST_PROXY=0 por omissão e rejeita valores não numéricos", () => {
+    const config = validateServerEnvironment({});
+    expect(config.TRUST_PROXY).toBe("0");
+    expect(() => validateServerEnvironment({ TRUST_PROXY: "true" })).toThrow("TRUST_PROXY");
+  });
+
+  it("rejeita origens sem protocolo em produção", () => {
+    expect(() =>
+      validateServerEnvironment({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
+        SESSION_SECRET: "super-secret-key",
+        CORS_ALLOWED_ORIGINS: "app.aoda.com",
+      }),
+    ).toThrow("CORS_ALLOWED_ORIGINS");
+  });
 });

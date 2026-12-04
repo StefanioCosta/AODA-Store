@@ -103,6 +103,40 @@ describe("notifyOwner", () => {
     expect(params.get("ContentVariables")).toContain("order_number");
     expect(params.has("Body")).toBe(false);
   });
+
+  it("preserva variáveis explícitas do template do proprietário", async () => {
+    process.env.TWILIO_ACCOUNT_SID = "ACxxxxxxxx";
+    process.env.TWILIO_AUTH_TOKEN = "token";
+    process.env.TWILIO_WHATSAPP_FROM = "+14155555555";
+    process.env.OWNER_WHATSAPP_TO = "+244900000000";
+    process.env.TWILIO_CONTENT_SID_NEW_ORDER = "HX123";
+
+    const requestSpy = vi.spyOn(https, "request").mockImplementation((_options, callback) => {
+      const response = new EventEmitter() as any;
+      response.statusCode = 200;
+      const request = new EventEmitter() as any;
+      request.write = vi.fn();
+      request.end = vi.fn(() => {
+        setImmediate(() => {
+          response.emit("data", Buffer.from(JSON.stringify({ sid: "SM123" })));
+          response.emit("end");
+        });
+        callback(response);
+      });
+      return request;
+    });
+
+    await notifyOwner({
+      title: "AODA / nova encomenda",
+      content: "AODA-999 · Ana · 20000 Kz",
+      templateKey: "new-order",
+      variables: { "1": "AODA-999", "2": "Ana", "3": "20000" },
+    });
+
+    const request = requestSpy.mock.results[0]?.value as any;
+    const params = new URLSearchParams(request.write.mock.calls[0][0] as string);
+    expect(JSON.parse(params.get("ContentVariables") || "{}")).toMatchObject({ "1": "AODA-999", "2": "Ana", "3": "20000" });
+  });
 });
 
 describe("renderCustomerMessage", () => {
