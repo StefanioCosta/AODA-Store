@@ -18,6 +18,7 @@ export default function Checkout() {
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
   const shippingFee = publicSettings?.shippingFee ?? 1800;
   const freeShippingThreshold = publicSettings?.freeShippingThreshold ?? 0;
+  const maxItemsPerOrder = publicSettings?.maxItemsPerOrder ?? 30;
   const shipping = cart.length ? (freeShippingThreshold > 0 && cartTotal >= freeShippingThreshold ? 0 : shippingFee) : 0;
   const grandTotal = cartTotal + shipping;
   const utils = trpc.useUtils();
@@ -28,6 +29,10 @@ export default function Checkout() {
     if (createOrder.isPending) return;
     if (!cart.length) {
       toast.error("O carrinho está vazio.");
+      return;
+    }
+    if (cart.length > maxItemsPerOrder) {
+      toast.error(`Uma encomenda pode ter no máximo ${maxItemsPerOrder} peças distintas.`);
       return;
     }
 

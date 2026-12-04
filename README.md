@@ -82,11 +82,27 @@ pnpm db:migrate    # aplica migrations pendentes
 
 As migrações antigas foram movidas para [`docs/historical/supabase/`](docs/historical/supabase/) e **não** são executadas pelo Drizzle. Se já tens uma base criada com esses SQLs:
 
-- Não apliques o baseline `0000_baseline.sql` por cima de uma base que já tem tabelas.
-- Faz backup, compara o schema real com `drizzle/schema.ts` e reconcilia manualmente.
+- **Não** apliques o baseline `0000_baseline.sql` por cima de uma base que já tem tabelas.
+- Faz backup e aplica o upgrade não destrutivo de sessões antes de arrancar esta versão:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/upgrade/legacy_sessions.sql
+```
+
+- Compara o schema real com `drizzle/schema.ts` e reconcilia manualmente o que faltar.
 - Para uma base de produção antiga, a recriação controlada com dump/restore é a opção mais segura. Esta é uma decisão humana e não é automatizada.
 
-### 4.4 Primeiro administrador
+### 4.4 Seed do catálogo
+
+O seed é idempotente (`ON CONFLICT DO NOTHING`) e cria as categorias e peças base. Não corre automaticamente em produção.
+
+```bash
+pnpm db:seed
+```
+
+Para o garantir no arranque do servidor, define `AUTO_SEED_INVENTORY=true`. Em bases com catálogo gerido pelo admin, mantém `false`.
+
+### 4.5 Primeiro administrador
 
 ```bash
 pnpm exec tsx server/createAdmin.ts "Nome Completo" "admin@exemplo.com" "palavra-passe-com-8+"
@@ -189,6 +205,7 @@ Acesso reservado a perfis com `role = 'admin'`. O servidor protege todas as oper
 - Rotaciona `SESSION_SECRET`, `TWILIO_AUTH_TOKEN` e a password de `DATABASE_URL` após qualquer partilha de `.env.local`.
 - Nunca exponhas `DATABASE_URL`, `SESSION_SECRET` ou tokens Twilio em variáveis `VITE_*`.
 - Confirma que `.env.local` está com `chmod 600` e que `uploads/` não vai para o Git.
+- O workflow `.github/workflows/healthcheck.yml` usa o secret `APP_HEALTH_URL` (ex.: `https://www.seu-dominio.com/api/health`). Sem esse secret, o workflow termina com aviso sem falhar.
 
 ### Recuperação de password
 

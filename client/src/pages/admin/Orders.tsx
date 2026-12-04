@@ -194,7 +194,7 @@ export default function Orders({ initialSearch, initialStatus = null, onSearchCh
 
               <div className="detail-block">
                 <p className="panel-title">Atualizar estado</p>
-                <label className="order-note">Nota opcional<textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} placeholder="Ex.: comprovativo confirmado por telefone…" /></label>
+                <label className="order-note">Nota opcional<textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} placeholder="Ex.: cliente confirmou a morada por telefone…" /></label>
                 <div className="status-actions">
                   {ORDER_STATUS_TRANSITIONS[selected.status].map((next) => (
                     <button key={next} type="button" className={`button ${next === "cancelled" ? "button-danger" : "button-dark"}`} onClick={() => void changeStatus(next)} disabled={updateStatus.isPending}>

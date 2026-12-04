@@ -80,7 +80,7 @@ export default function Cart() {
               <Link href="/checkout" className="button button-teal full">
                 Continuar para checkout <ArrowRight size={17} />
               </Link>
-              <p>Transferência bancária ou pagamento na entrega.</p>
+              <p>Pagamento na entrega em todo o país.</p>
             </aside>
           </div>
         )}

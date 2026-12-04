@@ -35,7 +35,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const uploadImage = trpc.inventory.uploadImage.useMutation();
   const createCategory = trpc.categories.create.useMutation();
   const utils = trpc.useUtils();
-  const products = useMemo(() => inventory.data ? inventory.data.map(toProduct) : fallbackProducts.map(toLocalProduct), [inventory.data]);
+  const allowLocalFallback = !import.meta.env.PROD;
+  const products = useMemo(() => {
+    if (inventory.data) return inventory.data.map(toProduct);
+    return allowLocalFallback ? fallbackProducts.map(toLocalProduct) : [];
+  }, [inventory.data, allowLocalFallback]);
   const categories = useMemo<CatalogCategory[]>(() => {
     const local = getCatalogCategories();
     if (!categoryQuery.data?.length) return local;

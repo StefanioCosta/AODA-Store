@@ -58,6 +58,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     enabled: Boolean(user) && !sessionLoading,
     retry: false,
   });
+  const settingsQuery = trpc.settings.public.useQuery(undefined, {
+    retry: false,
+  });
+  const maxItemQuantity = settingsQuery.data?.maxItemQuantity ?? 20;
   const toggleRemote = trpc.favorites.toggle.useMutation();
   const syncedUserRef = useRef<string | null>(null);
   const favoritesReady = !user || favoritesQuery.isFetched;
@@ -88,7 +92,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               item.selectedSize === size &&
               item.selectedColor === color,
           );
-          const maxAllowed = product.stock != null ? Math.min(product.stock, 20) : 20;
+          const maxAllowed = product.stock != null ? Math.min(product.stock, maxItemQuantity) : maxItemQuantity;
           if (line) {
             const nextQuantity = Math.min(line.quantity + 1, maxAllowed);
             return current.map((item) =>
@@ -125,7 +129,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             }
             const nextQuantity = item.quantity + delta;
             if (nextQuantity <= 0) return [];
-            const maxAllowed = item.stock != null ? Math.min(item.stock, 20) : 20;
+            const maxAllowed = item.stock != null ? Math.min(item.stock, maxItemQuantity) : maxItemQuantity;
             return [{ ...item, quantity: Math.min(nextQuantity, maxAllowed) }];
           }),
         );
@@ -156,7 +160,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .catch(() => undefined);
       },
     }),
-    [cart, favorites, user, toggleRemote],
+    [cart, favorites, user, toggleRemote, maxItemQuantity],
   );
   return (
     <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
