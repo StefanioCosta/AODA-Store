@@ -1,4 +1,4 @@
-name: Supabase Keep-Alive
+name: App Health Check
 
 on:
   schedule:

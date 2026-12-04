@@ -2,7 +2,7 @@
 
 Loja editorial AODA: React 19 + Vite no frontend, Express + tRPC no backend, PostgreSQL/Drizzle para dados, autenticação própria por cookie HttpOnly e armazenamento local de imagens. Notificações WhatsApp são opcionais via Twilio.
 
-> **Documentação histórica:** [`README_PRODUCTION.md`](README_PRODUCTION.md), [`DEPLOYMENT.md`](DEPLOYMENT.md), [`docs/SETUP_SUPABASE.md`](docs/SETUP_SUPABASE.md) e [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) descrevem uma arquitetura antiga com Supabase Auth/Storage/MFA. O código atual não usa Supabase SDK, MFA, comprovativos nem dados bancários no checkout.
+> **Fonte única da verdade para deploy:** este README. Os documentos em [`docs/historical/`](docs/historical/) descrevem a arquitetura antiga com Supabase Auth/Storage/MFA, comprovativos e dados bancários. O código atual não usa Supabase SDK, MFA, comprovativos nem dados bancários no checkout.
 
 ## 1. Arquitetura
 
@@ -16,10 +16,10 @@ Local uploads (uploads/)                            PostgreSQL + Twilio (opciona
 
 - `pnpm dev` arranca o Express com Vite em middleware mode (`server/_core/index.ts`).
 - `pnpm build` gera `dist/public` (frontend) e `dist/index.js` (servidor).
-- `pnpm start` serve o bundle e a API na porta `PORT` (por omissão `3001`).
+- `pnpm start` serve o bundle e a API na porta `PORT` (default `3001`).
 - O SPA fallback é feito pelo Express.
-- O rate limiter e a idempotência em memória exigem **um processo Node contínuo**.
-- Não uses `server/index.ts`; ele é um entrypoint antigo que não regista tRPC nem os headers de segurança.
+- `server/_core/index.ts` é o **único** entrypoint suportado. Não existe entrypoint estático alternativo.
+- O rate limiter, os limites de autenticação e a idempotência em memória exigem **um único processo Node** (`instances: 1` no PM2).
 
 ## 2. Pré-requisitos
 
@@ -37,16 +37,18 @@ Copia `.env.local.example` para `.env.local` e preenche. `.env.local` está no `
 | `SESSION_SECRET` | servidor | sim em produção | Gera com `openssl rand -hex 32` |
 | `UPLOADS_DIR` | servidor | não | Default `uploads`; pasta local de imagens |
 | `NODE_ENV` | servidor | sim em produção | `pnpm dev` usa `development`; `pnpm start` usa `production` |
-| `PORT` | servidor | não | Default `3001` |
-| `TRUST_PROXY` | servidor | recomenda-se `1` atrás de proxy | Hops de proxy confiáveis para `req.ip` |
+| `PORT` | servidor | não | Default e deploy oficial: `3001` |
+| `TRUST_PROXY` | servidor | sim atrás de proxy | `0` por omissão (exposição direta). Com Nginx/Caddy num hop, `1` |
 | `CORS_ALLOWED_ORIGINS` | servidor | sim em produção | Origens http(s) exatas, separadas por vírgula. `*` é rejeitado |
 | `RATE_LIMIT_PER_MINUTE` | servidor | não | Default `500`; `/api/health` tem bypass |
+| `AUTO_SEED_INVENTORY` | servidor | não | `false` por omissão. `true` corre seed idempotente no arranque |
+| `CSP_SCRIPT_SRC` / `CSP_CONNECT_SRC` | servidor | não | Origens extra para CSP (ex.: analytics externo), separadas por vírgula |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, `OWNER_WHATSAPP_TO` | servidor | não | Sem estas, as notificações ficam em log |
 | `TWILIO_CONTENT_SID_NEW_ORDER`, `..._LOW_STOCK`, `..._CUSTOMER_STATUS` | servidor | não | Templates aprovados usados nos envios |
 | `VITE_WHATSAPP_NUMBER` | browser | não | Número público usado no checkout |
-| `VITE_ANALYTICS_ENDPOINT`, `VITE_ANALYTICS_WEBSITE_ID` | browser | não | Se vazios, o script de analytics não é carregado |
+| `VITE_ANALYTICS_ENDPOINT`, `VITE_ANALYTICS_WEBSITE_ID` | browser | não | Se vazios, o script de analytics não é carregado. Se externos, adiciona a origem a `CSP_SCRIPT_SRC`/`CSP_CONNECT_SRC` |
 
-Validação automática: `validateServerEnvironment()` em `server/_core/env.ts` falha o arranque se `DATABASE_URL`, `SESSION_SECRET` ou `CORS_ALLOWED_ORIGINS` faltarem em produção, se as origens não forem http(s) ou se `DATABASE_URL` não for PostgreSQL. O log `[Server Init]` mostra apenas booleanos.
+Validação automática: `validateServerEnvironment()` em `server/_core/env.ts` falha o arranque se `DATABASE_URL`, `SESSION_SECRET` ou `CORS_ALLOWED_ORIGINS` faltarem em produção, se as origens não forem http(s), se houver wildcard ou se `DATABASE_URL` não for PostgreSQL. O log `[Server Init]` mostra apenas booleanos.
 
 ```bash
 cp .env.local.example .env.local
@@ -56,22 +58,43 @@ pnpm exec tsx server/diagnose.ts   # mostra presença/ausência das chaves, sem 
 
 ## 4. Base de dados e primeiro administrador
 
-1. Cria a base de dados PostgreSQL e define `DATABASE_URL`.
-2. Aplica o schema:
+### 4.1 Base nova (bootstrap oficial)
+
+1. Cria uma base PostgreSQL vazia e define `DATABASE_URL`.
+2. Aplica o baseline versionado:
 
 ```bash
-pnpm db:push
+pnpm db:migrate
 ```
 
-3. Cria ou promove um administrador:
+O baseline `drizzle/0000_baseline.sql` cria todas as tabelas, enums, índices e FKs do schema atual (`drizzle/schema.ts`). O journal ativo (`drizzle/meta/_journal.json`) tem exatamente uma entrada.
+
+### 4.2 Alterações de schema
+
+```bash
+pnpm db:generate   # gera nova migration a partir de drizzle/schema.ts
+pnpm db:migrate    # aplica migrations pendentes
+```
+
+`pnpm db:push` continua disponível como atalho (`generate` + `migrate`). Nunca corras `db:migrate` contra produção sem backup e revisão da migration.
+
+### 4.3 Base legada (criada com SQL Supabase)
+
+As migrações antigas foram movidas para [`docs/historical/supabase/`](docs/historical/supabase/) e **não** são executadas pelo Drizzle. Se já tens uma base criada com esses SQLs:
+
+- Não apliques o baseline `0000_baseline.sql` por cima de uma base que já tem tabelas.
+- Faz backup, compara o schema real com `drizzle/schema.ts` e reconcilia manualmente.
+- Para uma base de produção antiga, a recriação controlada com dump/restore é a opção mais segura. Esta é uma decisão humana e não é automatizada.
+
+### 4.4 Primeiro administrador
 
 ```bash
 pnpm exec tsx server/createAdmin.ts "Nome Completo" "admin@exemplo.com" "palavra-passe-com-8+"
 ```
 
-4. Entra em `/login` e abre `/admin`.
+Depois entra em `/login` e abre `/admin`.
 
-> A autenticação é própria: as palavras-passe são guardadas com `scrypt`, a sessão é um JWT de 24 h num cookie `HttpOnly`/`SameSite=Lax`, e a role é lida de `public.profiles` em cada pedido.
+> A autenticação é própria: as palavras-passe são guardadas com `scrypt`, a sessão é um JWT de 24 h num cookie `HttpOnly`/`SameSite=Lax`, com `sessionId` revogável no servidor. A role é lida de `public.profiles` em cada pedido.
 
 ## 5. Desenvolvimento
 
@@ -97,46 +120,48 @@ Em produção define pelo menos:
 
 ```env
 NODE_ENV=production
-PORT=3000
+PORT=3001
 TRUST_PROXY=1
 CORS_ALLOWED_ORIGINS=https://www.seu-dominio.com
 DATABASE_URL=postgresql://...
 SESSION_SECRET=...
-UPLOADS_DIR=/srv/aoda-store/uploads
+UPLOADS_DIR=/var/www/aoda-store/uploads
 ```
 
-Se usares Nginx/Caddy, faz proxy de tudo para o processo Node (incluindo `/api/trpc` e `/uploads`) e garante que o SPA fallback é feito pelo Express. O limite de body deve permitir uploads até 12 MB.
+Limites alinhados em toda a stack:
 
-### systemd
+- Express/tRPC: JSON `12mb`, urlencoded `8mb`.
+- Upload de imagem validado no servidor: máximo real `8MB`.
+- Nginx: `client_max_body_size 15M`.
 
-`/etc/systemd/system/aoda-store.service`:
+Se usares Nginx/Caddy, faz proxy de tudo para o processo Node (incluindo `/api/trpc` e `/uploads`) e garante que o SPA fallback é feito pelo Express.
 
-```ini
-[Unit]
-Description=AODA Store
-After=network.target
+### 6.1 systemd
 
-[Service]
-Type=simple
-User=deploy
-Group=deploy
-WorkingDirectory=/srv/aoda-store
-EnvironmentFile=/srv/aoda-store/.env.local
-ExecStart=/usr/bin/pnpm start
-Restart=always
-RestartSec=5
-TimeoutStopSec=20
-
-[Install]
-WantedBy=multi-user.target
-```
+O modelo versionado está em `deploy/systemd/aoda-store.service` (utilizador `aoda`, diretório `/var/www/aoda-store`, `dist/index.js`).
 
 ```bash
+sudo cp deploy/systemd/aoda-store.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now aoda-store
 sudo systemctl status aoda-store
 journalctl -u aoda-store -f
 ```
+
+### 6.2 PM2 (alternativa)
+
+```bash
+pnpm add -g pm2
+pm2 start deploy/ecosystem.config.cjs
+pm2 save
+pm2 startup
+```
+
+Mantém `instances: 1`: o rate limiter e a idempotência são em memória.
+
+### 6.3 Nginx
+
+Usa `deploy/nginx.conf` como base. A app corre em `127.0.0.1:3001`; o proxy define `X-Forwarded-For` e `X-Forwarded-Proto`.
 
 ## 7. Painel de administração
 
@@ -156,11 +181,24 @@ Acesso reservado a perfis com `role = 'admin'`. O servidor protege todas as oper
 ## 8. Segurança e operação
 
 - O checkout só suporta **pagamento na entrega**; por isso a opção não pode ser desativada.
+- Sessões são revogadas no servidor no logout. Tokens antigos deixam de ser aceites.
+- Login e registo têm limites dedicados por IP e por e-mail, além do rate limit global.
 - Sem variáveis Twilio, os envios de WhatsApp ficam registados como `skipped` e apenas em log.
+- Em produção, o catálogo **não** usa fallback em memória: se a BD falhar, a API devolve erro explícito.
 - Faz backup regular do PostgreSQL e da pasta `uploads/`.
 - Rotaciona `SESSION_SECRET`, `TWILIO_AUTH_TOKEN` e a password de `DATABASE_URL` após qualquer partilha de `.env.local`.
 - Nunca exponhas `DATABASE_URL`, `SESSION_SECRET` ou tokens Twilio em variáveis `VITE_*`.
 - Confirma que `.env.local` está com `chmod 600` e que `uploads/` não vai para o Git.
+
+### Recuperação de password
+
+Não existe reset self-service público porque não há canal de email configurado. O fluxo administrativo seguro é:
+
+```bash
+pnpm exec tsx server/resetPassword.ts "email@exemplo.com" "nova-palavra-passe-com-8+"
+```
+
+O comando atualiza o hash e revoga as sessões ativas desse utilizador. A recuperação self-service por email fica como decisão pendente até existir um provedor de email.
 
 ## 9. Resolução de problemas
 
@@ -175,3 +213,4 @@ Acesso reservado a perfis com `role = 'admin'`. O servidor protege todas as oper
 | Notificação fica `skipped` | Twilio não configurado | Preencher `TWILIO_*` e `OWNER_WHATSAPP_TO` |
 | Upload não aparece | `UPLOADS_DIR` sem permissões | Garantir escrita na pasta e restart |
 | Página em branco em `/admin` | Proxy sem SPA fallback | Fazer proxy para o processo Node, não diretamente para `dist/public` |
+| Catálogo devolve erro em produção | BD indisponível | Verificar `/api/health`; não há fallback falso |
