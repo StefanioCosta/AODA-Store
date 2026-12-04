@@ -1,7 +1,8 @@
+import crypto from "node:crypto";
 import postgres from "postgres";
-import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { adminAuditLogs, categories, customerNotifications, favorites, inventoryProducts, orderItems, orderStatusHistory, orders, profiles, storeSettings, type InventoryProduct, type Order, type OrderItem, type OrderStatus, type Profile, type StoreSettings } from "../drizzle/schema";
+import { adminAuditLogs, categories, customerNotifications, favorites, inventoryProducts, orderItems, orderStatusHistory, orders, profiles, sessions, storeSettings, type InventoryProduct, type Order, type OrderItem, type OrderStatus, type Profile, type StoreSettings } from "../drizzle/schema";
 import { aggregateRequestedQuantities } from "./inventoryUtils";
 import { canTransition } from "./orderRules";
 
@@ -223,6 +224,38 @@ export async function updateProfile(input: { id: string; name?: string; email?: 
   const result = await db.update(profiles).set({ name: nextName, email: nextEmail, avatarUrl: nextAvatar, role: input.role || previous.role || "client", updatedAt: new Date() }).where(eq(profiles.id, input.id)).returning();
   return result[0] ?? (await upsertProfile({ id: input.id, name: nextName, email: nextEmail, role: input.role || previous.role || "client" })); }
 export async function getProfile(id: string) { const db = getDb(); if (!db) return undefined; return (await db.select().from(profiles).where(eq(profiles.id, id)).limit(1))[0]; }
+
+export async function createSession(userId: string, expiresAt: Date) {
+  const db = await requireDb();
+  const [created] = await db.insert(sessions).values({ userId, expiresAt }).returning();
+  return created;
+}
+
+export async function getActiveSession(sessionId: string) {
+  const db = await requireDb();
+  const session = (await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1))[0];
+  if (!session || session.revokedAt) return undefined;
+  if (session.expiresAt.getTime() <= Date.now()) return undefined;
+  return session;
+}
+
+export async function revokeSession(sessionId: string) {
+  const db = await requireDb();
+  await db.update(sessions).set({ revokedAt: new Date() }).where(eq(sessions.id, sessionId));
+}
+
+export async function revokeUserSessions(userId: string) {
+  const db = await requireDb();
+  await db.update(sessions).set({ revokedAt: new Date() }).where(and(eq(sessions.userId, userId), sql`${sessions.revokedAt} is null`));
+}
+
+export async function cleanupExpiredSessions() {
+  const db = getDb();
+  if (!db) return 0;
+  const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const deleted = await db.delete(sessions).where(or(lt(sessions.expiresAt, cutoff), and(isNotNull(sessions.revokedAt), lt(sessions.revokedAt, cutoff)))).returning({ id: sessions.id });
+  return deleted.length;
+}
 function parseStringArray(value: string | null, fallback: string[]) { try { const parsed: unknown = value ? JSON.parse(value) : fallback; return Array.isArray(parsed) && parsed.every(item => typeof item === "string") ? parsed : fallback; } catch { return fallback; } }
 function serializeProduct(product: InventoryProduct) { return { id: product.id, externalId: product.externalId, name: product.name, category: product.category, categoryId: product.categoryId, image: product.image || "/aoda-favicon.png", gallery: parseStringArray(product.galleryJson, product.image ? [product.image] : []), tag: product.tag, description: product.description, colors: parseStringArray(product.colorsJson, ["AODA"]), sizes: parseStringArray(product.sizesJson, ["Único"]), price: product.price, stock: product.stock, lowStockThreshold: product.lowStockThreshold, active: product.active }; }
 export type CatalogProductInput = { name: string; category: string; image: string; gallery: string[]; tag: string; description: string; colors: string[]; sizes: string[]; price: number; stock: number; lowStockThreshold?: number };
@@ -270,7 +303,6 @@ export async function ensureCategorySeed() {
 }
 export type CategoryInput = { name: string; description?: string; image?: string; active?: boolean };
 export async function listCategories(options: { includeInactive?: boolean } = {}) {
-  await ensureCategorySeed();
   const db = await requireDb();
   const rows = await db.select().from(categories).where(options.includeInactive ? undefined : eq(categories.active, true)).orderBy(asc(categories.createdAt), asc(categories.name));
   return rows.map(category => ({ id: category.id, name: category.name, slug: category.slug, description: category.description, image: category.image || defaultCategoryImage(category.name), active: category.active, createdAt: category.createdAt, updatedAt: category.updatedAt }));
@@ -338,8 +370,9 @@ export async function listInventory() {
     return (await db.select().from(inventoryProducts).where(eq(inventoryProducts.active, true))).map(serializeProduct);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (/EAI_AGAIN|ENOTFOUND|getaddrinfo|ECONNREFUSED|fetch failed/i.test(message)) {
-      console.warn("[Inventory] Banco temporariamente indisponível. Usando fallback em memória.", message);
+    // Em produção o catálogo falha de forma explícita: nunca servir dados falsos.
+    if (process.env.NODE_ENV !== "production" && /EAI_AGAIN|ENOTFOUND|getaddrinfo|ECONNREFUSED|fetch failed/i.test(message)) {
+      console.warn("[Inventory] Banco temporariamente indisponível. Usando fallback em memória (apenas desenvolvimento).", message);
       return fallbackCatalogProducts();
     }
     throw error;
@@ -389,7 +422,8 @@ export async function createOrderWithInventory(userId: string | null, input: Ord
   if (overLimit) throw new Error(`Cada peça pode ter no máximo ${settings.maxItemQuantity} unidades por encomenda.`);
   if (input.paymentMethod !== "cod" || !settings.codEnabled) throw new Error("O pagamento na entrega está indisponível neste momento.");
   const idempotencyKey = input.idempotencyKey?.trim();
-  const cacheKey = idempotencyKey ? `${(userId || input.customerEmail).toLowerCase()}:${idempotencyKey.toLowerCase()}` : null;
+  const rawCacheKey = idempotencyKey ? `${(userId || input.customerEmail).toLowerCase()}:${idempotencyKey.toLowerCase()}` : null;
+  const cacheKey = rawCacheKey ? crypto.createHash("sha256").update(rawCacheKey).digest("hex") : null;
 
   try {
     return await db.transaction(async tx => {

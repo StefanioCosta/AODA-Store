@@ -3,13 +3,14 @@ import { promisify } from "node:util";
 import type { Request, Response } from "express";
 import { parse as parseCookie } from "cookie";
 import { jwtVerify, SignJWT } from "jose";
-import { getSessionCookieOptions } from "./cookies";
+import { getSessionCookieOptions, SESSION_TTL_MS } from "./cookies";
 
 const scryptAsync = promisify(crypto.scrypt);
 const KEY_LENGTH = 64;
 const DEV_FALLBACK_SECRET = "aoda-dev-session-secret-change-in-production";
 
 export const SESSION_COOKIE_NAME = "aoda_session";
+export { SESSION_TTL_MS };
 
 function getSessionSecret() {
   const secret = process.env.SESSION_SECRET?.trim();
@@ -36,8 +37,8 @@ export async function verifyPassword(password: string, storedHash: string | null
   return crypto.timingSafeEqual(derived, keyBuffer);
 }
 
-export async function signSessionToken(payload: { userId: string; role: string }): Promise<string> {
-  return new SignJWT({ role: payload.role })
+export async function signSessionToken(payload: { userId: string; role: string; sessionId: string }): Promise<string> {
+  return new SignJWT({ role: payload.role, sid: payload.sessionId })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(payload.userId)
     .setIssuedAt()
@@ -45,11 +46,12 @@ export async function signSessionToken(payload: { userId: string; role: string }
     .sign(getSessionSecret());
 }
 
-export async function verifySessionToken(token: string): Promise<{ userId: string } | null> {
+export async function verifySessionToken(token: string): Promise<{ userId: string; sessionId: string } | null> {
   try {
     const { payload } = await jwtVerify(token, getSessionSecret());
     if (typeof payload.sub !== "string" || !payload.sub) return null;
-    return { userId: payload.sub };
+    if (typeof payload.sid !== "string" || !payload.sid) return null;
+    return { userId: payload.sub, sessionId: payload.sid };
   } catch {
     return null;
   }

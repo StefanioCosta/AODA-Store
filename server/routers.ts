@@ -1,8 +1,9 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { createAuthProfile, createCategory, createInventoryProduct, createOrderWithInventory, deleteCategory, deleteInventoryProduct, getOrderById, getOrderStats, getProfile, getProfileByEmail, getPublicStoreSettings, getStoreSettings, isProductImageReferenced, listAuditLogs, listCategories, listCustomerNotifications, listFavorites, listInventory, listInventoryForAdmin, listLowStock, listOrderStatusHistory, listOrdersForAdmin, listOrdersForUser, listProfilesForAdmin, logCustomerNotification, recordAuditLog, setInventoryActive, setInventoryStock, setProfileRole, toggleFavorite, updateCategory, updateInventoryProduct, updateOrderStatus, updateProfile, updateProfilePassword, updateStoreSettings } from "./db";
+import { cleanupExpiredSessions, createAuthProfile, createCategory, createInventoryProduct, createOrderWithInventory, createSession, deleteCategory, deleteInventoryProduct, getOrderById, getOrderStats, getProfile, getProfileByEmail, getPublicStoreSettings, getStoreSettings, isProductImageReferenced, listAuditLogs, listCategories, listCustomerNotifications, listFavorites, listInventory, listInventoryForAdmin, listLowStock, listOrderStatusHistory, listOrdersForAdmin, listOrdersForUser, listProfilesForAdmin, logCustomerNotification, recordAuditLog, revokeSession, revokeUserSessions, setInventoryActive, setInventoryStock, setProfileRole, toggleFavorite, updateCategory, updateInventoryProduct, updateOrderStatus, updateProfile, updateProfilePassword, updateStoreSettings } from "./db";
 import { deleteProductImage, storagePut } from "./storage";
-import { clearSessionCookie, hashPassword, setSessionCookie, signSessionToken, verifyPassword } from "./_core/auth";
+import { clearSessionCookie, hashPassword, readSessionToken, SESSION_TTL_MS, setSessionCookie, signSessionToken, verifyPassword, verifySessionToken } from "./_core/auth";
+import { createAttemptLimiter, getClientIp, normalizeAuthEmail } from "./_core/rateLimit";
 import { toPublicProfile } from "./_core/context";
 import { getWhatsAppIntegrationStatus, notifyCustomerWhatsApp, notifyOwner, renderCustomerMessage } from "./_core/notification";
 import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc";
@@ -17,6 +18,44 @@ function categoryError(error: unknown): TRPCError {
   return new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Não foi possível guardar a categoria. Tente novamente." });
 }
 export const orderInput = z.object({ paymentMethod: z.enum(["cod"]).default("cod"), customerName: z.string().trim().min(3).max(255), customerEmail: z.string().trim().email().max(320), customerPhone: z.string().trim().min(7).max(64), shippingAddress: z.string().trim().min(6).max(1000), province: z.string().trim().min(2).max(120), municipality: z.string().trim().min(2).max(120), idempotencyKey: z.string().trim().min(1).max(128).optional(), items: z.array(z.object({ externalId: z.string().min(1).max(128), quantity: z.number().int().min(1).max(1000), selectedSize: z.string().trim().min(1).max(40), selectedColor: z.string().trim().min(1).max(80) })).min(1).max(1000) });
+
+const AUTH_WINDOW_MS = 15 * 60_000;
+const loginLimiter = createAttemptLimiter({ maxAttempts: 5, windowMs: AUTH_WINDOW_MS });
+const loginIpLimiter = createAttemptLimiter({ maxAttempts: 20, windowMs: AUTH_WINDOW_MS });
+const registerLimiter = createAttemptLimiter({ maxAttempts: 10, windowMs: 60 * 60_000 });
+const registerEmailLimiter = createAttemptLimiter({ maxAttempts: 3, windowMs: 60 * 60_000 });
+
+function normalizedEmail(email: string) {
+  return normalizeAuthEmail(email);
+}
+
+function maskEmail(email: string) {
+  const [local, domain] = email.split("@");
+  if (!domain) return "***";
+  return `${local.slice(0, 1)}***@${domain}`;
+}
+
+function rateLimitError(retryAfterMs: number) {
+  const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+  return new TRPCError({
+    code: "TOO_MANY_REQUESTS",
+    message: `Demasiadas tentativas. Tenta novamente em ${seconds} segundos.`,
+  });
+}
+
+function requestId(req: { headers?: Record<string, string | string[] | undefined> }) {
+  const value = req.headers?.["x-request-id"];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+async function issueSession(userId: string, role: string) {
+  const session = await createSession(userId, new Date(Date.now() + SESSION_TTL_MS));
+  const token = await signSessionToken({ userId, role, sessionId: session.id });
+  void cleanupExpiredSessions().catch((error) => {
+    console.warn("[Sessions] Limpeza de sessões falhou:", error instanceof Error ? error.message : error);
+  });
+  return token;
+}
 
 function detectImageMimeType(buffer: Buffer): "image/jpeg" | "image/png" | "image/webp" | null {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "image/jpeg";
@@ -99,18 +138,30 @@ export const appRouter = router({
       email: z.string().trim().email("Indica um e-mail válido.").max(320),
       password: z.string().min(8, "A palavra-passe deve ter pelo menos 8 caracteres.").max(200),
     })).mutation(async ({ ctx, input }) => {
-      const existing = await getProfileByEmail(input.email);
+      const email = normalizedEmail(input.email);
+      const ip = getClientIp(ctx.req);
+      const ipKey = `ip:${ip}`;
+      const emailKey = `email:${email}`;
+      if (registerLimiter.isBlocked(ipKey) || registerEmailLimiter.isBlocked(emailKey)) {
+        const retryAfterMs = Math.max(registerLimiter.retryAfterMs(ipKey), registerEmailLimiter.retryAfterMs(emailKey));
+        console.warn("[Auth] register blocked", { requestId: requestId(ctx.req), ip, email: maskEmail(email) });
+        throw rateLimitError(retryAfterMs);
+      }
+      registerLimiter.recordAttempt(ipKey);
+      registerEmailLimiter.recordAttempt(emailKey);
+
+      const existing = await getProfileByEmail(email);
       if (existing) {
         throw new TRPCError({ code: "CONFLICT", message: "Já existe uma conta registada com este e-mail." });
       }
       const passwordHash = await hashPassword(input.password);
       const created = await createAuthProfile({
         name: input.name,
-        email: input.email,
+        email,
         passwordHash,
         role: "client",
       });
-      const token = await signSessionToken({ userId: created.id, role: created.role });
+      const token = await issueSession(created.id, created.role);
       setSessionCookie(ctx.req, ctx.res, token);
       return { user: toPublicProfile(created) };
     }),
@@ -118,16 +169,46 @@ export const appRouter = router({
       email: z.string().trim().email("Indica um e-mail válido.").max(320),
       password: z.string().min(1, "Indica a tua palavra-passe.").max(200),
     })).mutation(async ({ ctx, input }) => {
-      const profile = await getProfileByEmail(input.email);
+      const email = normalizedEmail(input.email);
+      const ip = getClientIp(ctx.req);
+      const ipKey = `ip:${ip}`;
+      const pairKey = `pair:${ip}|${email}`;
+      if (loginLimiter.isBlocked(pairKey) || loginIpLimiter.isBlocked(ipKey)) {
+        const retryAfterMs = Math.max(loginLimiter.retryAfterMs(pairKey), loginIpLimiter.retryAfterMs(ipKey));
+        console.warn("[Auth] login blocked", { requestId: requestId(ctx.req), ip, email: maskEmail(email) });
+        throw rateLimitError(retryAfterMs);
+      }
+
+      const profile = await getProfileByEmail(email);
       const valid = profile ? await verifyPassword(input.password, profile.passwordHash) : false;
       if (!profile || !valid) {
+        loginLimiter.recordAttempt(pairKey);
+        loginIpLimiter.recordAttempt(ipKey);
+        console.warn("[Auth] login failed", { requestId: requestId(ctx.req), ip, email: maskEmail(email) });
         throw new TRPCError({ code: "UNAUTHORIZED", message: "E-mail ou palavra-passe incorretos." });
       }
-      const token = await signSessionToken({ userId: profile.id, role: profile.role });
+
+      loginLimiter.reset(pairKey);
+      loginIpLimiter.reset(ipKey);
+      const token = await issueSession(profile.id, profile.role);
       setSessionCookie(ctx.req, ctx.res, token);
       return { user: toPublicProfile(profile) };
     }),
-    logout: publicProcedure.mutation(({ ctx }) => {
+    logout: publicProcedure.mutation(async ({ ctx }) => {
+      const token = readSessionToken(ctx.req);
+      if (token) {
+        const verified = await verifySessionToken(token);
+        if (verified) {
+          try {
+            await revokeSession(verified.sessionId);
+          } catch (error) {
+            console.error("[Auth] Falha ao revogar sessão no logout:", {
+              requestId: requestId(ctx.req),
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      }
       clearSessionCookie(ctx.req, ctx.res);
       return { success: true } as const;
     }),
@@ -143,6 +224,9 @@ export const appRouter = router({
       }
       const nextHash = await hashPassword(input.newPassword);
       await updateProfilePassword(profile.id, nextHash);
+      await revokeUserSessions(profile.id);
+      const token = await issueSession(profile.id, profile.role);
+      setSessionCookie(ctx.req, ctx.res, token);
       return { success: true } as const;
     }),
     updateProfile: protectedProcedure.input(z.object({
@@ -465,6 +549,17 @@ export const appRouter = router({
         }
         return order;
       } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        const isBusinessError =
+          message.startsWith("A encomenda") ||
+          message.startsWith("Uma encomenda") ||
+          message.startsWith("Cada peça") ||
+          message.startsWith("O pagamento na entrega") ||
+          message.startsWith("Uma ou mais peças") ||
+          message.includes("já não tem stock suficiente");
+        if (isBusinessError) {
+          throw new TRPCError({ code: "BAD_REQUEST", message });
+        }
         console.error("[Create Order] Error:", error);
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",

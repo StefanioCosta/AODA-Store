@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { getProfile } from "../db";
+import { getActiveSession, getProfile } from "../db";
 import type { Profile } from "../../drizzle/schema";
 import { readSessionToken, verifySessionToken } from "./auth";
 
@@ -23,6 +23,11 @@ export async function createContext({ req, res }: { req: Request; res: Response 
   }
 
   try {
+    const session = await getActiveSession(verified.sessionId);
+    if (!session || session.userId !== verified.userId) {
+      return { req, res, user: null };
+    }
+
     const profile = await getProfile(verified.userId);
     return { req, res, user: profile ? toPublicProfile(profile) : null };
   } catch (dbError) {
