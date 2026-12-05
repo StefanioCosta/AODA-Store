@@ -32,6 +32,7 @@ export async function verifyPassword(password: string, storedHash: string | null
   const [salt, keyHex] = storedHash.split(":");
   if (!salt || !keyHex) return false;
   const keyBuffer = Buffer.from(keyHex, "hex");
+  if (!keyBuffer.length) return false;
   const derived = (await scryptAsync(password, salt, keyBuffer.length)) as Buffer;
   if (derived.length !== keyBuffer.length) return false;
   return crypto.timingSafeEqual(derived, keyBuffer);
