@@ -42,6 +42,10 @@ export function getAllowedOrigins(raw?: string) {
 }
 
 export function validateServerEnvironment(env: Record<string, string | undefined> = process.env) {
+  const providedOrigins = (env.CORS_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
   const normalized = {
     NODE_ENV: env.NODE_ENV ?? "development",
     PORT: env.PORT ?? "3001",
@@ -83,7 +87,7 @@ export function validateServerEnvironment(env: Record<string, string | undefined
     throw new Error("RATE_LIMIT_PER_MINUTE deve ser um inteiro positivo");
   }
 
-  if (normalized.NODE_ENV === "production" && !env.CORS_ALLOWED_ORIGINS?.trim()) {
+  if (normalized.NODE_ENV === "production" && providedOrigins.length === 0) {
     throw new Error("Missing required environment variable: CORS_ALLOWED_ORIGINS");
   }
 

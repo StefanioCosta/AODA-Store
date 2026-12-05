@@ -38,6 +38,17 @@ describe("ambiente do servidor", () => {
     ).toThrow("CORS_ALLOWED_ORIGINS");
   });
 
+  it("rejeita origens vazias disfarçadas de lista em produção", () => {
+    expect(() =>
+      validateServerEnvironment({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
+        SESSION_SECRET: "super-secret-key-com-32-caracteres-ok",
+        CORS_ALLOWED_ORIGINS: " , , ",
+      }),
+    ).toThrow("CORS_ALLOWED_ORIGINS");
+  });
+
   it("aceita configuração de produção completa", () => {
     const config = validateServerEnvironment({
       NODE_ENV: "production",
