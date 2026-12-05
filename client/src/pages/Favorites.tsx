@@ -9,7 +9,7 @@ import { formatKz } from "@/data/catalog";
 
 export default function FavoritesPage() {
   const { favorites, isFavorite, toggleFavorite, addToCart } = useStore();
-  const { products } = useCatalog();
+  const { products, productsLoading, productsError, reloadCatalog } = useCatalog();
   const savedProducts = products.filter((product) => favorites.includes(product.id));
 
   return <div className="paper-shell">
@@ -23,7 +23,18 @@ export default function FavoritesPage() {
         <Link href="/shop" className="button button-dark">Explorar coleção <ArrowRight size={17} /></Link>
       </section>
 
-      {savedProducts.length === 0 ? (
+      {productsError && products.length === 0 ? (
+        <section className="favorites-empty">
+          <Heart size={30} />
+          <h2>Não foi possível carregar o arquivo.</h2>
+          <p>A coleção está temporariamente indisponível. Tenta novamente dentro de momentos.</p>
+          <button type="button" className="button button-dark" onClick={() => void reloadCatalog()}>Tentar novamente</button>
+        </section>
+      ) : productsLoading && products.length === 0 ? (
+        <section className="favorites-empty">
+          <p>A carregar o arquivo…</p>
+        </section>
+      ) : savedProducts.length === 0 ? (
         <section className="favorites-empty">
           <Heart size={30} />
           <h2>Ainda não guardaste nenhuma peça.</h2>

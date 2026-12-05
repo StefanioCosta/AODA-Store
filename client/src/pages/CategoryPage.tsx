@@ -10,7 +10,9 @@ import { formatKz, type Product, type ProductCategory } from "@/data/catalog";
 import { buildOrganizationSchema, getPageMeta, SeoMeta } from "@/lib/seo";
 
 export function CategoryPage({ category }: { category: "Casacos" | "Objetos" }) {
-  const { products } = useCatalog();
+  const { products, productsLoading, productsError, reloadCatalog } = useCatalog();
+  const catalogLoading = productsLoading && products.length === 0;
+  const catalogUnavailable = productsError && products.length === 0;
   const { favorites, isFavorite, toggleFavorite, addToCart } = useStore();
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Product | null>(null);
@@ -67,6 +69,7 @@ export function CategoryPage({ category }: { category: "Casacos" | "Objetos" }) 
         <span>{search ? `Resultados para “${search}”` : category === "Casacos" ? "Silhuetas e sobreposições" : "Acessórios e objetos de casa"}</span>
       </div>
 
+      {catalogLoading ? <div className="empty-state"><p>A carregar a coleção…</p></div> : catalogUnavailable ? <div className="empty-state"><p>Não foi possível carregar a coleção agora.</p><button type="button" onClick={() => void reloadCatalog()}>Tentar novamente</button></div> : <>
       <section className="shop-grid">
         {shown.map((product, index) => (
           <Fragment key={product.id}>
@@ -95,6 +98,7 @@ export function CategoryPage({ category }: { category: "Casacos" | "Objetos" }) 
       </section>
 
       {shown.length === 0 && <div className="empty-state"><p>Nenhuma peça encontrada nesta categoria.</p><button type="button" onClick={() => setSearch("")}>Ver todas</button></div>}
+      </>}
     </main>
 
     {selected && <CategoryDialog product={selected} onClose={() => setSelected(null)} favorites={favorites} isFavorite={isFavorite} toggleFavorite={toggleFavorite} addToCart={addToCart} />}

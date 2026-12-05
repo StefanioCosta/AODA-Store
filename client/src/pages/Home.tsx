@@ -13,7 +13,7 @@ import { buildOrganizationSchema, SeoMeta } from "@/lib/seo";
 
 export default function Home() {
   const { addToCart } = useStore();
-  const { products, categories } = useCatalog();
+  const { products, categories, productsLoading, productsError, categoriesError, reloadCatalog } = useCatalog();
   const [newsletterEmail, setNewsletterEmail] = useState("");
 
   const handleNewsletter = (event: React.FormEvent) => {
@@ -54,12 +54,12 @@ export default function Home() {
 
     <section className="category-section">
       <div className="section-heading"><div><p className="eyebrow dark"><span /> Escolhe o teu gesto</p><h2>Não há uma única<br /><em>forma de vestir AODA.</em></h2></div><Link href="/shop" className="text-link">Abrir catálogo <ArrowRight size={18} /></Link></div>
-      <div className="category-rail">{categories.map((category, index) => <Link key={category.name} href={`/shop?category=${encodeURIComponent(category.name)}`} className={`category-card category-card-${index + 1}`}><RemoteImage src={category.image} alt="" /><div className="category-overlay" /><span className="category-no">0{index + 1}</span><div><h3>{category.name}</h3><p>{category.description}</p></div><ArrowUpRight aria-hidden="true" /></Link>)}</div>
+      {categoriesError && categories.length === 0 ? <div className="empty-state"><p>Não foi possível carregar as categorias agora.</p><button type="button" onClick={() => void reloadCatalog()}>Tentar novamente</button></div> : <div className="category-rail">{categories.map((category, index) => <Link key={category.name} href={`/shop?category=${encodeURIComponent(category.name)}`} className={`category-card category-card-${index + 1}`}><RemoteImage src={category.image} alt="" /><div className="category-overlay" /><span className="category-no">0{index + 1}</span><div><h3>{category.name}</h3><p>{category.description}</p></div><ArrowUpRight aria-hidden="true" /></Link>)}</div>}
     </section>
 
     <section className="featured-section">
       <div className="feature-side"><p className="eyebrow light"><span /> Escolhas do estúdio</p><h2>Peças para<br /><em>começar por aqui.</em></h2><p>Uma edição curta de objetos, têxteis e silhuetas que atravessam a coleção.</p><Link href="/shop" className="button button-light">Ver todas as peças <ArrowRight size={17} /></Link></div>
-      <div className="feature-grid">{products.slice(0, 4).map((product) => <article className="product-card" key={product.id}><Link href={`/shop?focus=${product.id}`} className="product-photo"><RemoteImage src={product.image} alt={product.name} /><span>{product.tag}</span></Link><div className="product-meta"><div><p>{product.category}</p><h3>{product.name}</h3></div><div className="product-buy"><strong>{formatKz(product.price)}</strong><button type="button" onClick={() => addToCart(product)} aria-label={`Adicionar ${product.name} ao carrinho`}>+</button></div></div></article>)}</div>
+      {productsError && products.length === 0 ? <div className="empty-state"><p>Não foi possível carregar as peças agora.</p><button type="button" onClick={() => void reloadCatalog()}>Tentar novamente</button></div> : productsLoading && products.length === 0 ? <div className="empty-state"><p>A carregar peças…</p></div> : <div className="feature-grid">{products.slice(0, 4).map((product) => <article className="product-card" key={product.id}><Link href={`/shop?focus=${product.id}`} className="product-photo"><RemoteImage src={product.image} alt={product.name} /><span>{product.tag}</span></Link><div className="product-meta"><div><p>{product.category}</p><h3>{product.name}</h3></div><div className="product-buy"><strong>{formatKz(product.price)}</strong><button type="button" onClick={() => addToCart(product)} aria-label={`Adicionar ${product.name} ao carrinho`}>+</button></div></div></article>)}</div>}
     </section>
 
     <section className="journal-band"><div><p className="eyebrow dark"><span /> Do estúdio</p><h2>Fica perto<br />do que nasce agora.</h2></div><form onSubmit={handleNewsletter}><label htmlFor="email">Recebe apenas o que vale guardar.</label><div><input id="email" type="email" value={newsletterEmail} onChange={(event) => setNewsletterEmail(event.target.value)} placeholder="o-teu-email@exemplo.com" /><button type="submit" aria-label="Subscrever"><ArrowRight size={20} /></button></div></form></section>

@@ -1,5 +1,5 @@
 /** AODA — catálogo e inventário servidos pela mesma fonte transacional. */
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useCallback, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
 import { defineCatalogCategory, fallbackProducts, getCatalogCategories, normalizeCategoryName, type CatalogCategory, type Product } from "@/data/catalog";
 import { trpc } from "@/lib/trpc";
@@ -18,6 +18,7 @@ type CatalogValue = {
   productsError: boolean;
   categoriesLoading: boolean;
   categoriesError: boolean;
+  reloadCatalog: () => Promise<void>;
   addProduct: (product: NewProduct) => Promise<void>;
   updateProduct: (id: string, changes: Partial<Omit<Product, "id">>) => Promise<void>;
   uploadProductImage: (file: File) => Promise<string>;
@@ -39,6 +40,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const uploadImage = trpc.inventory.uploadImage.useMutation();
   const createCategory = trpc.categories.create.useMutation();
   const utils = trpc.useUtils();
+  const refetchProducts = inventory.refetch;
+  const refetchCategories = categoryQuery.refetch;
+  const reloadCatalog = useCallback(async () => {
+    await Promise.all([refetchProducts(), refetchCategories()]);
+  }, [refetchProducts, refetchCategories]);
   const allowLocalFallback = !import.meta.env.PROD;
   const products = useMemo(() => {
     if (inventory.data) return inventory.data.map(toProduct);
@@ -60,6 +66,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     productsError: inventory.isError,
     categoriesLoading: categoryQuery.isLoading,
     categoriesError: categoryQuery.isError,
+    reloadCatalog,
     async addProduct(product) { if (user?.role !== "admin") throw new Error("Apenas o administrador pode criar produtos."); await createProduct.mutateAsync({ name: product.name, category: product.category, image: product.image, gallery: product.gallery?.length ? product.gallery : [product.image], tag: product.tag, description: product.description, colors: product.colors, sizes: product.sizes, price: product.price, stock: product.stock || 0, lowStockThreshold: product.lowStockThreshold }); await utils.inventory.list.invalidate(); },
     async updateProduct(id, changes) { if (user?.role !== "admin") throw new Error("Apenas o administrador pode editar produtos."); const current = products.find(product => product.id === id); if (!current) throw new Error("A peça não existe no inventário do estúdio."); const next = { ...current, ...changes, gallery: changes.gallery?.length ? changes.gallery : current.gallery || [changes.image || current.image] }; await editProduct.mutateAsync({ externalId: id, product: { name: next.name, category: next.category, image: next.image, gallery: next.gallery || [next.image], tag: next.tag, description: next.description, colors: next.colors, sizes: next.sizes, price: next.price, stock: next.stock || 0, lowStockThreshold: next.lowStockThreshold } }); await utils.inventory.list.invalidate(); },
     async uploadProductImage(file) { if (user?.role !== "admin") throw new Error("Apenas o administrador pode enviar imagens."); if (!file.type.match(/^image\/(jpeg|png|webp)$/)) throw new Error("Seleciona uma imagem JPG, PNG ou WebP."); if (file.size > 8 * 1024 * 1024) throw new Error("Cada imagem pode ter, no máximo, 8 MB."); const uploaded = await uploadImage.mutateAsync({ fileName: file.name, mimeType: file.type as "image/jpeg" | "image/png" | "image/webp", base64: await toBase64(file) }); return uploaded.url; },
@@ -83,7 +90,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         return { category, storedRemotely: false };
       }
     },
-  }), [products, categories, inventory.data, inventory.isLoading, inventory.isError, categoryQuery.data, categoryQuery.isLoading, categoryQuery.isError, user?.role, createProduct, editProduct, uploadImage, createCategory, utils]);
+  }), [products, categories, inventory.data, inventory.isLoading, inventory.isError, categoryQuery.data, categoryQuery.isLoading, categoryQuery.isError, reloadCatalog, user?.role, createProduct, editProduct, uploadImage, createCategory, utils]);
   return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;
 }
 export function useCatalog() { const context = useContext(CatalogContext); if (!context) throw new Error("useCatalog deve ser usado dentro de CatalogProvider"); return context; }

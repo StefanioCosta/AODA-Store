@@ -13,7 +13,9 @@ import { buildOrganizationSchema, buildProductSchema, getPageMeta, SeoMeta } fro
 export default function Shop() {
   const queryString = useSearch();
   const { favorites, isFavorite, toggleFavorite } = useStore();
-  const { products, categories } = useCatalog();
+  const { products, categories, productsLoading, productsError, reloadCatalog } = useCatalog();
+  const catalogLoading = productsLoading && products.length === 0;
+  const catalogUnavailable = productsError && products.length === 0;
   const params = new URLSearchParams(queryString);
   const queryCategory = params.get("category") as ProductCategory | null;
   const focusProductId = params.get("focus");
@@ -80,8 +82,10 @@ export default function Shop() {
       </section>
       <div className="shop-status"><span><SlidersHorizontal size={16} /> {shown.length} {shown.length === 1 ? "peça encontrada" : "peças encontradas"}</span><span>{savedOnly ? "Arquivo pessoal · peças guardadas" : search ? `Resultados para “${search}”` : "Preço em Kz · variantes no detalhe"}</span></div>
       <section className="shop-editorial-break"><div className="shop-editorial-copy"><p className="eyebrow light"><span /> Arquivo em movimento · 02</p><h2>Não procuramos<br /><em>preencher cabides.</em></h2><p>Cada seleção abre uma conversa entre roupa, corpo, objeto e memória. Explora o catálogo como se fosse um lookbook aberto no estúdio.</p><button type="button" onClick={() => { setCategory("Edições"); setSavedOnly(false); }} className="text-link light">Ver edições especiais <ArrowUpRight size={17} /></button></div><div className="shop-editorial-image"><RemoteImage src={aodaAsset("heroUrban")} alt="Arquivo urbano AODA" /><span>Arquivo AODA / Luanda</span></div></section>
+      {catalogLoading ? <div className="empty-state"><p>A carregar a coleção…</p></div> : catalogUnavailable ? <div className="empty-state"><p>Não foi possível carregar a coleção agora.</p><button type="button" onClick={() => void reloadCatalog()}>Tentar novamente</button></div> : <>
       <section className="shop-grid">{shown.map((product, index) => <Fragment key={product.id}><article className={`catalog-card catalog-card-${(index % 5) + 1}`}><button type="button" className="catalog-image" onClick={() => setSelected(product)}><RemoteImage src={product.image} alt={product.name} /><span>{product.tag}</span><ArrowUpRight /></button><button type="button" className={`catalog-favorite ${isFavorite(product.id) ? "is-saved" : ""}`} onClick={() => toggleFavorite(product.id)} aria-label={`${isFavorite(product.id) ? "Remover" : "Guardar"} ${product.name}`} aria-pressed={isFavorite(product.id)}><Heart size={17} fill={isFavorite(product.id) ? "currentColor" : "none"} /></button><div className="catalog-info"><div><p>{product.category}</p><h2>{product.name}</h2><strong>{formatKz(product.price)}</strong>{product.oldPrice && <del>{formatKz(product.oldPrice)}</del>}</div>{product.price > 0 ? <button type="button" onClick={() => setSelected(product)} className="mini-add" aria-label={`Escolher cor e tamanho de ${product.name}`}><Plus size={18} /></button> : <button type="button" className="mini-add consult" onClick={() => setSelected(product)} aria-label={`Consultar ${product.name}`}>?</button>}</div></article>{index === 2 && <aside className="catalog-archive-marker"><span>03 / seleção contínua</span><strong>As peças não<br /><em>chegam sozinhas.</em></strong><p>Entre arquivo, matéria e gesto, a coleção continua a abrir caminhos.</p></aside>}</Fragment>)}</section>
       {shown.length === 0 && <div className="empty-state"><p>{savedOnly ? "Ainda não guardaste nenhuma peça." : "Nenhuma peça encontrada nesta pesquisa."}</p><button type="button" onClick={() => { setSearch(""); setCategory("Tudo"); setSavedOnly(false); }}>Ver a coleção completa</button></div>}
+      </>}
     </main>
     {selected && <ProductDialog product={selected} onClose={() => setSelected(null)} />}
   </div>
