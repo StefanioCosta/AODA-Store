@@ -3,7 +3,7 @@ import https from "node:https";
 export type OwnerNotification = {
   title: string;
   content: string;
-  templateKey?: "new-order" | "low-stock" | "proof";
+  templateKey?: "new-order" | "low-stock";
   variables?: Record<string, string>;
 };
 
@@ -38,14 +38,13 @@ export function getWhatsAppIntegrationStatus() {
 }
 
 function twilioTemplateFor(notification: OwnerNotification): TwilioTemplateOptions | null {
-  const templateKey = notification.templateKey ?? (notification.title.toLowerCase().includes("nova encomenda") ? "new-order" : notification.title.toLowerCase().includes("stock baixo") ? "low-stock" : notification.title.toLowerCase().includes("comprovativo") ? "proof" : undefined);
+  const templateKey = notification.templateKey ?? (notification.title.toLowerCase().includes("nova encomenda") ? "new-order" : notification.title.toLowerCase().includes("stock baixo") ? "low-stock" : undefined);
   if (!templateKey) return null;
 
   const sid = (() => {
     switch (templateKey) {
       case "new-order": return process.env.TWILIO_CONTENT_SID_NEW_ORDER?.trim() || undefined;
       case "low-stock": return process.env.TWILIO_CONTENT_SID_LOW_STOCK?.trim() || undefined;
-      case "proof": return process.env.TWILIO_CONTENT_SID_PROOF?.trim() || undefined;
     }
   })();
 
@@ -54,6 +53,8 @@ function twilioTemplateFor(notification: OwnerNotification): TwilioTemplateOptio
   const orderNumber = notification.variables?.order_number ?? notification.title.match(/[A-Z0-9-]{6,}/)?.[0] ?? "AODA-ORDER";
   const customerName = notification.variables?.customer_name ?? notification.content.match(/(?:^|\s)([A-ZÀ-ÖØ-Ý][a-zà-öø-ÿ]+(?:\s+[A-ZÀ-ÖØ-Ý][a-zà-öø-ÿ]+)*)/)?.[0]?.trim() ?? "Cliente";
 
+  // As variáveis explícitas do chamador têm precedência sobre os defaults de
+  // título/conteúdo (ex.: 1=número da encomenda, 2=cliente, 3=total).
   const variables = {
     order_number: orderNumber,
     customer_name: customerName,

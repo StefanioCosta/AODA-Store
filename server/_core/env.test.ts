@@ -33,7 +33,7 @@ describe("ambiente do servidor", () => {
       validateServerEnvironment({
         NODE_ENV: "production",
         DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
-        SESSION_SECRET: "super-secret-key",
+        SESSION_SECRET: "super-secret-key-com-32-caracteres-ok",
       }),
     ).toThrow("CORS_ALLOWED_ORIGINS");
   });
@@ -42,7 +42,7 @@ describe("ambiente do servidor", () => {
     const config = validateServerEnvironment({
       NODE_ENV: "production",
       DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
-      SESSION_SECRET: "super-secret-key",
+      SESSION_SECRET: "super-secret-key-com-32-caracteres-ok",
       CORS_ALLOWED_ORIGINS: "https://app.aoda.com",
     });
     expect(config.NODE_ENV).toBe("production");
@@ -54,7 +54,7 @@ describe("ambiente do servidor", () => {
       validateServerEnvironment({
         NODE_ENV: "production",
         DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
-        SESSION_SECRET: "super-secret-key",
+        SESSION_SECRET: "super-secret-key-com-32-caracteres-ok",
         CORS_ALLOWED_ORIGINS: "*",
       }),
     ).toThrow("CORS_ALLOWED_ORIGINS");
@@ -66,12 +66,30 @@ describe("ambiente do servidor", () => {
     expect(() => validateServerEnvironment({ TRUST_PROXY: "true" })).toThrow("TRUST_PROXY");
   });
 
+  it("rejeita SESSION_SECRET demasiado curto em produção", () => {
+    expect(() =>
+      validateServerEnvironment({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
+        SESSION_SECRET: "curto",
+        CORS_ALLOWED_ORIGINS: "https://app.aoda.com",
+      }),
+    ).toThrow("SESSION_SECRET");
+  });
+
+  it("valida PORT e RATE_LIMIT_PER_MINUTE", () => {
+    expect(validateServerEnvironment({ PORT: "3001", RATE_LIMIT_PER_MINUTE: "500" }).PORT).toBe("3001");
+    expect(() => validateServerEnvironment({ PORT: "0" })).toThrow("PORT");
+    expect(() => validateServerEnvironment({ PORT: "abc" })).toThrow("PORT");
+    expect(() => validateServerEnvironment({ RATE_LIMIT_PER_MINUTE: "0" })).toThrow("RATE_LIMIT_PER_MINUTE");
+  });
+
   it("rejeita origens sem protocolo em produção", () => {
     expect(() =>
       validateServerEnvironment({
         NODE_ENV: "production",
         DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
-        SESSION_SECRET: "super-secret-key",
+        SESSION_SECRET: "super-secret-key-com-32-caracteres-ok",
         CORS_ALLOWED_ORIGINS: "app.aoda.com",
       }),
     ).toThrow("CORS_ALLOWED_ORIGINS");

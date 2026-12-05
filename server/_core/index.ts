@@ -7,11 +7,12 @@ import { fileURLToPath } from "node:url";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
-import { checkDatabaseHealth, ensureInventorySeed } from "../db";
+import { checkDatabaseHealth, closeDb, ensureInventorySeed } from "../db";
 import { UPLOADS_ROOT } from "../storage";
 import { validateServerEnvironment } from "./env";
 import { createRateLimiter } from "./rateLimit";
 import { buildContentSecurityPolicy } from "./security";
+import { buildHealthPayload } from "./health";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -88,6 +89,7 @@ async function startServer() {
     const result = rateLimiter(req, now);
 
     if (!result.allowed) {
+      logger.warn("[RateLimit] 429", { path: req.path, ip: req.ip, retryAfterMs: Math.ceil(result.retryAfterMs) });
       res.setHeader("Retry-After", String(Math.ceil(result.retryAfterMs / 1000)));
       res.status(429).json({ message: "Muitas requisições em pouco tempo. Tenta novamente dentro de um minuto." });
       return;
@@ -99,27 +101,18 @@ async function startServer() {
   app.get("/api/health", async (_req, res) => {
     try {
       const health = await checkDatabaseHealth();
-      if (health.ok) {
-        res.status(200).json({
-          status: "ok",
-          timestamp: new Date().toISOString(),
-          database: "connected",
-        });
-      } else {
-        res.status(503).json({
-          status: "degraded",
-          timestamp: new Date().toISOString(),
-          database: "disconnected",
-          error: health.error,
-        });
+      if (!health.ok) {
+        logger.error("[Health] Verificação da base de dados falhou:", health.error);
       }
+      res.status(health.ok ? 200 : 503).json(buildHealthPayload(health, { production: isProduction }));
     } catch (error) {
-      res.status(503).json({
-        status: "error",
-        timestamp: new Date().toISOString(),
-        database: "disconnected",
-        error: error instanceof Error ? error.message : String(error),
-      });
+      logger.error("[Health] Erro inesperado:", error);
+      res.status(503).json(
+        buildHealthPayload(
+          { ok: false, error: error instanceof Error ? error.message : String(error) },
+          { production: isProduction },
+        ),
+      );
     }
   });
 
@@ -160,6 +153,23 @@ async function startServer() {
       logger.warn("Banco de dados indisponível");
     }
   });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info(`[Server] ${signal} recebido; a encerrar.`);
+    server.close(() => {
+      void closeDb().finally(() => process.exit(0));
+    });
+    setTimeout(() => {
+      logger.error("[Server] Encerramento forçado após 10s.");
+      process.exit(1);
+    }, 10_000).unref();
+  };
+
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
+  process.once("SIGINT", () => shutdown("SIGINT"));
 }
 
 startServer().catch((error) => {

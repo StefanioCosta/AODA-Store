@@ -47,19 +47,37 @@ const defaultAttemptOptions: Required<AttemptLimiterOptions> = {
   windowMs: 15 * 60_000,
 };
 
+type Bucket = { count: number; windowStart: number };
+const MAX_TRACKED_KEYS = 50_000;
+
+/**
+ * Remove janelas expiradas e, se ainda houver demasiadas chaves, descarta as
+ * mais antigas. Evita crescimento ilimitado de memória com IPs/e-mails únicos.
+ */
+function pruneBuckets(buckets: Map<string, Bucket>, now: number, windowMs: number) {
+  if (buckets.size < 10_000) return;
+  buckets.forEach((bucket, key) => {
+    if (now - bucket.windowStart >= windowMs) buckets.delete(key);
+  });
+  let overflow = buckets.size - MAX_TRACKED_KEYS;
+  if (overflow <= 0) return;
+  buckets.forEach((_bucket, key) => {
+    if (overflow <= 0) return;
+    buckets.delete(key);
+    overflow -= 1;
+  });
+}
+
 /**
  * Limiter de tentativas (login/registo). É intencionalmente stateful e em
  * memória: a app deve correr num único processo Node.
  */
 export function createAttemptLimiter(options: AttemptLimiterOptions = {}) {
   const config = { ...defaultAttemptOptions, ...options };
-  const buckets = new Map<string, { count: number; windowStart: number }>();
+  const buckets = new Map<string, Bucket>();
 
   function prune(now: number) {
-    if (buckets.size < 10_000) return;
-    buckets.forEach((bucket, key) => {
-      if (now - bucket.windowStart >= config.windowMs) buckets.delete(key);
-    });
+    pruneBuckets(buckets, now, config.windowMs);
   }
 
   function getBucket(key: string, now: number) {
@@ -101,13 +119,18 @@ export function normalizeAuthEmail(email: string) {
 
 export function createRateLimiter(options: RateLimitOptions = {}) {
   const config = { ...defaultOptions, ...options };
-  const buckets = new Map<string, { count: number; windowStart: number }>();
+  const buckets = new Map<string, Bucket>();
+
+  function prune(now: number) {
+    pruneBuckets(buckets, now, config.windowMs);
+  }
 
   return function check(req: RequestLike, now = Date.now()) {
     if (shouldSkipRateLimitRequest(req)) {
       return { allowed: true, skipped: true, retryAfterMs: 0 };
     }
 
+    prune(now);
     const ip = getClientIp(req);
     const bucket = buckets.get(ip) ?? { count: 0, windowStart: now };
 

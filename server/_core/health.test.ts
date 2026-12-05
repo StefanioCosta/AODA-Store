@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkDatabaseHealth } from "../db";
+import { buildHealthPayload } from "./health";
 
 describe("health check", () => {
   it("devolve status com ok booleano", async () => {
@@ -11,24 +12,31 @@ describe("health check", () => {
     }
   });
 
-  it("contrato do endpoint /api/health para monitorização de produção", () => {
-    const okResponse = {
+  it("devolve contrato estável quando a base de dados está saudável", () => {
+    const now = new Date("2026-01-01T00:00:00.000Z");
+    expect(buildHealthPayload({ ok: true }, { production: true, now })).toEqual({
       status: "ok",
-      timestamp: new Date().toISOString(),
+      timestamp: "2026-01-01T00:00:00.000Z",
       database: "connected",
-    };
-    expect(okResponse.status).toBe("ok");
-    expect(okResponse.database).toBe("connected");
-    expect(typeof okResponse.timestamp).toBe("string");
+    });
+  });
 
-    const degradedResponse = {
+  it("não expõe detalhes internos em produção", () => {
+    const now = new Date("2026-01-01T00:00:00.000Z");
+    const payload = buildHealthPayload({ ok: false, error: "Failed query: SELECT 1" }, { production: true, now });
+
+    expect(payload).toEqual({
       status: "degraded",
-      timestamp: new Date().toISOString(),
+      timestamp: "2026-01-01T00:00:00.000Z",
       database: "disconnected",
-      error: "DATABASE_URL não configurada",
-    };
-    expect(degradedResponse.status).toBe("degraded");
-    expect(degradedResponse.database).toBe("disconnected");
-    expect(degradedResponse.error).toBeDefined();
+    });
+    expect("error" in payload).toBe(false);
+  });
+
+  it("mostra o erro em desenvolvimento para diagnóstico", () => {
+    const payload = buildHealthPayload({ ok: false, error: "ECONNREFUSED" }, { production: false });
+    expect(payload.status).toBe("degraded");
+    expect(payload.database).toBe("disconnected");
+    expect("error" in payload && payload.error).toBe("ECONNREFUSED");
   });
 });

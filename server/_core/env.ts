@@ -41,19 +41,6 @@ export function getAllowedOrigins(raw?: string) {
   return values.length > 0 ? values : DEFAULT_ALLOWED_ORIGINS;
 }
 
-export const ENV = {
-  ownerOpenId: process.env.OWNER_OPEN_ID ?? "",
-  forgeApiUrl: process.env.BUILT_IN_FORGE_API_URL ?? "",
-  forgeApiKey: process.env.BUILT_IN_FORGE_API_KEY ?? "",
-} as const;
-
-export type AppEnv = typeof ENV;
-
-export function assertEnv(value: string | undefined, name: string): string {
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
-}
-
 export function validateServerEnvironment(env: Record<string, string | undefined> = process.env) {
   const normalized = {
     NODE_ENV: env.NODE_ENV ?? "development",
@@ -82,6 +69,18 @@ export function validateServerEnvironment(env: Record<string, string | undefined
 
   if (normalized.NODE_ENV === "production" && !normalized.SESSION_SECRET) {
     throw new Error("Missing required environment variable: SESSION_SECRET");
+  }
+
+  if (normalized.NODE_ENV === "production" && (normalized.SESSION_SECRET?.length ?? 0) < 32) {
+    throw new Error("SESSION_SECRET deve ter pelo menos 32 caracteres (gera com: openssl rand -hex 32)");
+  }
+
+  if (!/^\d+$/.test(normalized.PORT) || Number(normalized.PORT) < 1 || Number(normalized.PORT) > 65535) {
+    throw new Error("PORT deve ser um inteiro entre 1 e 65535");
+  }
+
+  if (!/^\d+$/.test(normalized.RATE_LIMIT_PER_MINUTE) || Number(normalized.RATE_LIMIT_PER_MINUTE) < 1) {
+    throw new Error("RATE_LIMIT_PER_MINUTE deve ser um inteiro positivo");
   }
 
   if (normalized.NODE_ENV === "production" && !env.CORS_ALLOWED_ORIGINS?.trim()) {
@@ -122,5 +121,3 @@ export function validateServerEnvironment(env: Record<string, string | undefined
 
   return normalized;
 }
-
-export default ENV;

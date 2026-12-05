@@ -3,7 +3,7 @@ import postgres from "postgres";
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { adminAuditLogs, categories, customerNotifications, favorites, inventoryProducts, orderItems, orderStatusHistory, orders, profiles, sessions, storeSettings, type InventoryProduct, type Order, type OrderItem, type OrderStatus, type Profile, type StoreSettings } from "../drizzle/schema";
-import { aggregateRequestedQuantities } from "./inventoryUtils";
+import { aggregateRequestedQuantities, assertSelectionAvailable } from "./inventoryUtils";
 import { canTransition } from "./orderRules";
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -42,6 +42,17 @@ export function getDb() {
 
 export function getConnectionError() {
   return _connectionError;
+}
+
+export async function closeDb() {
+  const db = _db;
+  _db = null;
+  if (!db) return;
+  try {
+    await db.$client.end({ timeout: 5 });
+  } catch (error) {
+    console.warn("[DB] Falha ao fechar ligações:", error);
+  }
 }
 
 export async function checkDatabaseHealth(): Promise<{ ok: boolean; error?: string }> {
@@ -438,6 +449,14 @@ export async function createOrderWithInventory(userId: string | null, input: Ord
       const products = await tx.select().from(inventoryProducts).where(and(inArray(inventoryProducts.externalId, externalIds), eq(inventoryProducts.active, true)));
       if (products.length !== externalIds.length) throw new Error("Uma ou mais peças já não estão disponíveis.");
       const byId = new Map(products.map(product => [product.externalId, product]));
+      for (const line of input.items) {
+        const product = byId.get(line.externalId)!;
+        assertSelectionAvailable(line, {
+          name: product.name,
+          colors: parseStringArray(product.colorsJson, ["AODA"]),
+          sizes: parseStringArray(product.sizesJson, ["Único"]),
+        });
+      }
       const newlyLowStock: { name: string; stock: number }[] = [];
       for (const line of requested) {
         const product = byId.get(line.externalId)!;

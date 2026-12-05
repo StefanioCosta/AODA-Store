@@ -20,6 +20,8 @@ function categoryError(error: unknown): TRPCError {
 export const orderInput = z.object({ paymentMethod: z.enum(["cod"]).default("cod"), customerName: z.string().trim().min(3).max(255), customerEmail: z.string().trim().email().max(320), customerPhone: z.string().trim().min(7).max(64), shippingAddress: z.string().trim().min(6).max(1000), province: z.string().trim().min(2).max(120), municipality: z.string().trim().min(2).max(120), idempotencyKey: z.string().trim().min(1).max(128).optional(), items: z.array(z.object({ externalId: z.string().min(1).max(128), quantity: z.number().int().min(1).max(1000), selectedSize: z.string().trim().min(1).max(40), selectedColor: z.string().trim().min(1).max(80) })).min(1).max(1000) });
 
 const AUTH_WINDOW_MS = 15 * 60_000;
+// Mensagem genérica: não confirma se um e-mail já está registado (evita enumeração de contas).
+const GENERIC_REGISTER_ERROR = "Não foi possível criar a conta. Se já tens conta, inicia sessão.";
 const loginLimiter = createAttemptLimiter({ maxAttempts: 5, windowMs: AUTH_WINDOW_MS });
 const loginIpLimiter = createAttemptLimiter({ maxAttempts: 20, windowMs: AUTH_WINDOW_MS });
 const registerLimiter = createAttemptLimiter({ maxAttempts: 10, windowMs: 60 * 60_000 });
@@ -152,15 +154,24 @@ export const appRouter = router({
 
       const existing = await getProfileByEmail(email);
       if (existing) {
-        throw new TRPCError({ code: "CONFLICT", message: "Já existe uma conta registada com este e-mail." });
+        throw new TRPCError({ code: "CONFLICT", message: GENERIC_REGISTER_ERROR });
       }
       const passwordHash = await hashPassword(input.password);
-      const created = await createAuthProfile({
-        name: input.name,
-        email,
-        passwordHash,
-        role: "client",
-      });
+      let created: Awaited<ReturnType<typeof createAuthProfile>>;
+      try {
+        created = await createAuthProfile({
+          name: input.name,
+          email,
+          passwordHash,
+          role: "client",
+        });
+      } catch (error) {
+        const code = typeof error === "object" && error && "code" in error ? String((error as { code?: string }).code) : undefined;
+        if (code === "23505") {
+          throw new TRPCError({ code: "CONFLICT", message: GENERIC_REGISTER_ERROR });
+        }
+        throw error;
+      }
       const token = await issueSession(created.id, created.role);
       setSessionCookie(ctx.req, ctx.res, token);
       return { user: toPublicProfile(created) };
@@ -318,6 +329,9 @@ export const appRouter = router({
       try {
         return await toggleFavorite(ctx.user.id, input.externalId);
       } catch (error) {
+        if (error instanceof Error && error.message === "Produto não encontrado.") {
+          throw new TRPCError({ code: "NOT_FOUND", message: error.message });
+        }
         console.error("[Toggle Favorite] Error:", error);
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
@@ -499,10 +513,16 @@ export const appRouter = router({
       if (!actualType || actualType !== input.mimeType) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "O ficheiro não é uma imagem válida JPEG, PNG ou WebP." });
       }
-      const safeBaseName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "") || "upload";
-      const safeName = safeBaseName.length > 120 ? `${safeBaseName.slice(0, 120)}.png` : safeBaseName;
+      const extension = actualType === "image/jpeg" ? "jpg" : actualType === "image/png" ? "png" : "webp";
+      const safeBaseName = input.fileName
+        .replace(/\.[^.]*$/, "")
+        .replace(/[^a-zA-Z0-9_-]/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 100) || "upload";
+      const safeName = `${safeBaseName}.${extension}`;
       try {
-        const uploaded = await storagePut(`products/${ctx.user.id}/${Date.now()}-${safeName}`, data, input.mimeType);
+        const uploaded = await storagePut(`products/${ctx.user.id}/${Date.now()}-${safeName}`, data, actualType);
         await recordAuditLog(ctx.user, { action: "product.uploadImage", entityType: "product", entityId: uploaded.key, metadata: { fileName: input.fileName } });
         return uploaded;
       } catch (error) {
@@ -519,6 +539,12 @@ export const appRouter = router({
       try {
         const order = await createOrderWithInventory(ctx.user?.id || null, input);
         if (order.inserted) {
+          console.info("[Orders] Encomenda criada", {
+            requestId: requestId(ctx.req),
+            orderNumber: order.orderNumber,
+            itemCount: input.items.reduce((sum, item) => sum + item.quantity, 0),
+            total: order.total,
+          });
           const notificationContent = `${order.orderNumber} · ${input.customerName} · ${new Intl.NumberFormat("pt-AO").format(order.total)} Kz · pagamento na entrega.`;
           void notifyOwner({
             title: "AODA / nova encomenda",
@@ -556,6 +582,7 @@ export const appRouter = router({
           message.startsWith("Cada peça") ||
           message.startsWith("O pagamento na entrega") ||
           message.startsWith("Uma ou mais peças") ||
+          message.startsWith("A peça") ||
           message.includes("já não tem stock suficiente");
         if (isBusinessError) {
           throw new TRPCError({ code: "BAD_REQUEST", message });
