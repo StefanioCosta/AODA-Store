@@ -208,6 +208,34 @@ Acesso reservado a perfis com `role = 'admin'`. O servidor protege todas as oper
 - O CI corre `pnpm audit --prod --audit-level=high`; mantém as dependências de produção sem vulnerabilidades conhecidas.
 - O workflow `.github/workflows/healthcheck.yml` usa o secret `APP_HEALTH_URL` (ex.: `https://www.seu-dominio.com/api/health`). Sem esse secret, o workflow termina com aviso sem falhar.
 
+### Backup e recuperação (runbook)
+
+Agendar e guardar backups fora do servidor é uma **ação de infraestrutura humana**. O procedimento mínimo é:
+
+1. **Base de dados** (diário, fora do servidor):
+
+```bash
+mkdir -p /var/backups/aoda
+pg_dump "$DATABASE_URL" --format=custom --no-owner \
+  --file="/var/backups/aoda/aoda-$(date +%F-%H%M).dump"
+```
+
+2. **Uploads** (diário):
+
+```bash
+tar -czf "/var/backups/aoda/uploads-$(date +%F).tar.gz" -C /var/www/aoda-store uploads
+```
+
+3. **Verificação** (semanal): confirma que o dump é legível com `pg_restore --list <ficheiro>` e testa um restore real numa base temporária.
+
+4. **Retenção sugerida**: 7 diários, 4 semanais e 3 mensais, com pelo menos uma cópia fora do VPS.
+
+5. **Restore** (com a aplicação parada): cria uma base vazia, corre `pg_restore --clean --if-exists --no-owner -d "$DATABASE_URL" <ficheiro>`, restaura a pasta `uploads/`, corre `pnpm db:migrate` para confirmar que o schema está atualizado e arranca com `pnpm start`.
+
+6. Define com o negócio o **RPO/RTO** aceitável. Sem um agendamento configurado, o RPO é indefinido.
+
+Nunca guardes dumps com dados de clientes no repositório Git nem dentro de `uploads/`.
+
 ### Recuperação de password
 
 Não existe reset self-service público porque não há canal de email configurado. O fluxo administrativo seguro é:
