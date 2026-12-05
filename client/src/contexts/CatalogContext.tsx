@@ -14,6 +14,10 @@ type CatalogValue = {
   categories: CatalogCategory[];
   isLive: boolean;
   isCategoriesLive: boolean;
+  productsLoading: boolean;
+  productsError: boolean;
+  categoriesLoading: boolean;
+  categoriesError: boolean;
   addProduct: (product: NewProduct) => Promise<void>;
   updateProduct: (id: string, changes: Partial<Omit<Product, "id">>) => Promise<void>;
   uploadProductImage: (file: File) => Promise<string>;
@@ -41,17 +45,21 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     return allowLocalFallback ? fallbackProducts.map(toLocalProduct) : [];
   }, [inventory.data, allowLocalFallback]);
   const categories = useMemo<CatalogCategory[]>(() => {
-    const local = getCatalogCategories();
+    const local = allowLocalFallback ? getCatalogCategories() : [];
     if (!categoryQuery.data?.length) return local;
     const byName = new Map(categoryQuery.data.map((category) => { const mapped = toCategory(category); return [mapped.name.toLowerCase(), mapped] as const; }));
     local.forEach((category) => { if (!byName.has(category.name.toLowerCase())) byName.set(category.name.toLowerCase(), category); });
     return Array.from(byName.values());
-  }, [categoryQuery.data]);
+  }, [categoryQuery.data, allowLocalFallback]);
   const value = useMemo<CatalogValue>(() => ({
     products,
     categories,
     isLive: Boolean(inventory.data),
     isCategoriesLive: Boolean(categoryQuery.data?.length),
+    productsLoading: inventory.isLoading,
+    productsError: inventory.isError,
+    categoriesLoading: categoryQuery.isLoading,
+    categoriesError: categoryQuery.isError,
     async addProduct(product) { if (user?.role !== "admin") throw new Error("Apenas o administrador pode criar produtos."); await createProduct.mutateAsync({ name: product.name, category: product.category, image: product.image, gallery: product.gallery?.length ? product.gallery : [product.image], tag: product.tag, description: product.description, colors: product.colors, sizes: product.sizes, price: product.price, stock: product.stock || 0, lowStockThreshold: product.lowStockThreshold }); await utils.inventory.list.invalidate(); },
     async updateProduct(id, changes) { if (user?.role !== "admin") throw new Error("Apenas o administrador pode editar produtos."); const current = products.find(product => product.id === id); if (!current) throw new Error("A peça não existe no inventário do estúdio."); const next = { ...current, ...changes, gallery: changes.gallery?.length ? changes.gallery : current.gallery || [changes.image || current.image] }; await editProduct.mutateAsync({ externalId: id, product: { name: next.name, category: next.category, image: next.image, gallery: next.gallery || [next.image], tag: next.tag, description: next.description, colors: next.colors, sizes: next.sizes, price: next.price, stock: next.stock || 0, lowStockThreshold: next.lowStockThreshold } }); await utils.inventory.list.invalidate(); },
     async uploadProductImage(file) { if (user?.role !== "admin") throw new Error("Apenas o administrador pode enviar imagens."); if (!file.type.match(/^image\/(jpeg|png|webp)$/)) throw new Error("Seleciona uma imagem JPG, PNG ou WebP."); if (file.size > 8 * 1024 * 1024) throw new Error("Cada imagem pode ter, no máximo, 8 MB."); const uploaded = await uploadImage.mutateAsync({ fileName: file.name, mimeType: file.type as "image/jpeg" | "image/png" | "image/webp", base64: await toBase64(file) }); return uploaded.url; },
@@ -68,13 +76,14 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         const message = error instanceof Error ? error.message : String(error);
         if (/já existe/i.test(message)) throw new Error("Já existe uma categoria com este nome.");
         if (!/fetch failed|failed to fetch|network|load failed|indispon|não foi possível|database|base de dados/i.test(message)) throw error;
+        if (!allowLocalFallback) throw error;
         const next = defineCatalogCategory(name, input.description, input.image);
         const category = next.find((item) => item.name.toLowerCase() === name.toLowerCase());
         if (!category) throw error;
         return { category, storedRemotely: false };
       }
     },
-  }), [products, categories, inventory.data, categoryQuery.data, user?.role, createProduct, editProduct, uploadImage, createCategory, utils]);
+  }), [products, categories, inventory.data, inventory.isLoading, inventory.isError, categoryQuery.data, categoryQuery.isLoading, categoryQuery.isError, user?.role, createProduct, editProduct, uploadImage, createCategory, utils]);
   return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;
 }
 export function useCatalog() { const context = useContext(CatalogContext); if (!context) throw new Error("useCatalog deve ser usado dentro de CatalogProvider"); return context; }
