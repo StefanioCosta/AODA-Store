@@ -8,39 +8,38 @@ on:
 
 jobs:
   build-and-test:
-    name: Verify Code, Tests & Build
+    name: Verificar código, testes e compilação
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Checkout do repositório
         uses: actions/checkout@v4
 
-      - name: Setup pnpm
+      - name: Configurar pnpm
         uses: pnpm/action-setup@v4
 
-      - name: Setup Node.js
+      - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'pnpm'
+          cache: pnpm
 
-      - name: Install dependencies
+      - name: Instalar dependências
         run: pnpm install --frozen-lockfile
 
-      - name: Audit production dependencies
+      - name: Auditar dependências de produção
         run: pnpm audit --prod --audit-level=high
 
-      - name: Typecheck
+      - name: Verificação de tipos
         run: pnpm check
 
-      - name: Run unit & integration tests
+      - name: Executar testes
         run: pnpm test
 
-      - name: Build application
+      - name: Build
         run: pnpm build
 
   database:
-    name: Verify Drizzle Migrations & Seed
+    name: Verificar migrações e seeds do Drizzle
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -59,26 +58,26 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/aoda_ci
     steps:
-      - name: Checkout repository
+      - name: Checkout do repositório
         uses: actions/checkout@v4
 
-      - name: Setup pnpm
+      - name: Configurar pnpm
         uses: pnpm/action-setup@v4
 
-      - name: Setup Node.js
+      - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'pnpm'
+          cache: pnpm
 
-      - name: Install dependencies
+      - name: Instalar dependências
         run: pnpm install --frozen-lockfile
 
-      - name: Apply baseline migration
+      - name: Aplicar migrações
         run: pnpm db:migrate
 
-      - name: Seed base catalog
+      - name: Popular catálogo base
         run: pnpm db:seed
 
-      - name: Confirm seed is idempotent
+      - name: Confirmar que o seed é idempotente
         run: pnpm db:seed
