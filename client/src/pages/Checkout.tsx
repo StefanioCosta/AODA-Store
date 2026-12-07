@@ -37,6 +37,10 @@ export default function Checkout() {
     }
 
     const data = new FormData(event.currentTarget);
+    if (data.get("acceptedTerms") !== "on") {
+      toast.error("Precisas de aceitar os termos e a política de privacidade.");
+      return;
+    }
     const email = String(data.get("email") || "").trim();
     const key = idempotencyKey ?? crypto.randomUUID();
     setIdempotencyKey(key);
@@ -44,7 +48,7 @@ export default function Checkout() {
     try {
       const order = await createOrder.mutateAsync({
         paymentMethod: "cod",
-        acceptedTerms: data.get("acceptedTerms") === "on",
+        acceptedTerms: true,
         customerName: String(data.get("fullName") || ""),
         customerPhone: String(data.get("phone") || ""),
         customerEmail: email,

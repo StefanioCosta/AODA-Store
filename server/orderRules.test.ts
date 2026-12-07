@@ -4,6 +4,7 @@ import { orderInput } from "./routers";
 
 const validOrder = () => ({
   paymentMethod: "cod" as const,
+  acceptedTerms: true as const,
   customerName: "Cliente Teste",
   customerEmail: "cliente@exemplo.com",
   customerPhone: "+244900000000",

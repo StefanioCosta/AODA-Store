@@ -55,9 +55,22 @@ describe("ambiente do servidor", () => {
       DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
       SESSION_SECRET: "super-secret-key-com-32-caracteres-ok",
       CORS_ALLOWED_ORIGINS: "https://app.aoda.com",
+      APP_BASE_URL: "https://app.aoda.com",
     });
     expect(config.NODE_ENV).toBe("production");
     expect(config.CORS_ALLOWED_ORIGINS).toEqual(["https://app.aoda.com"]);
+    expect(config.APP_BASE_URL).toBe("https://app.aoda.com");
+  });
+
+  it("exige APP_BASE_URL em produção", () => {
+    expect(() =>
+      validateServerEnvironment({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://user:pass@db.example.com:5432/postgres",
+        SESSION_SECRET: "super-secret-key-com-32-caracteres-ok",
+        CORS_ALLOWED_ORIGINS: "https://app.aoda.com",
+      }),
+    ).toThrow("APP_BASE_URL");
   });
 
   it("rejeita origens curinga em produção", () => {

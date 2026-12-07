@@ -20,8 +20,8 @@ function categoryError(error: unknown): TRPCError {
   if (error instanceof Error && error.message.startsWith("Categoria não encontrada")) return new TRPCError({ code: "NOT_FOUND", message: error.message });
   return new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Não foi possível guardar a categoria. Tente novamente." });
 }
-const acceptedTermsSchema = z.boolean().refine((value) => value === true, {
-  message: "Precisas de aceitar os termos e a política de privacidade.",
+const acceptedTermsSchema = z.literal(true, {
+  error: "Precisas de aceitar os termos e a política de privacidade.",
 });
 export const orderInput = z.object({ paymentMethod: z.enum(["cod"]).default("cod"), acceptedTerms: acceptedTermsSchema, customerName: z.string().trim().min(3).max(255), customerEmail: z.string().trim().email().max(320), customerPhone: z.string().trim().min(7).max(64), shippingAddress: z.string().trim().min(6).max(1000), province: z.string().trim().min(2).max(120), municipality: z.string().trim().min(2).max(120), idempotencyKey: z.string().trim().min(1).max(128).optional(), items: z.array(z.object({ externalId: z.string().min(1).max(128), quantity: z.number().int().min(1).max(1000), selectedSize: z.string().trim().min(1).max(40), selectedColor: z.string().trim().min(1).max(80) })).min(1).max(1000) });
 
@@ -653,7 +653,7 @@ export const appRouter = router({
   orders: router({
     create: publicProcedure.input(orderInput).mutation(async ({ ctx, input }) => {
       try {
-        const order = await createOrderWithInventory(ctx.user?.id || null, { ...input, acceptedTerms: true });
+        const order = await createOrderWithInventory(ctx.user?.id || null, input);
         if (order.inserted) {
           console.info("[Orders] Encomenda criada", {
             requestId: requestId(ctx.req),

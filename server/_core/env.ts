@@ -129,6 +129,8 @@ export function validateServerEnvironment(env: Record<string, string | undefined
     if (parsed.search || parsed.hash) {
       throw new Error("APP_BASE_URL não pode conter query string ou fragmento");
     }
+  } else if (normalized.NODE_ENV === "production") {
+    throw new Error("Missing required environment variable: APP_BASE_URL");
   }
 
   if (!/^\d+$/.test(normalized.TRUST_PROXY)) {
