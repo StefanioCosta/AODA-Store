@@ -49,6 +49,7 @@ export default function Auth() {
         name: name.trim(),
         email: email.trim(),
         password,
+        acceptedTerms: true,
       });
       await utils.auth.me.invalidate();
       toast.success("Conta criada. A tua coleção começa agora.");

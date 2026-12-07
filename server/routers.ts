@@ -1,9 +1,9 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { cleanupExpiredSessions, cleanupPasswordResetTokens, consumePasswordResetToken, createAuthProfile, createCategory, createInventoryProduct, createOrderWithInventory, createPasswordResetTokenRecord, createSession, deleteCategory, deleteInventoryProduct, getOrderById, getOrderStats, getProfile, getProfileByEmail, getPublicStoreSettings, getStoreSettings, isProductImageReferenced, listAuditLogs, listCategories, listCustomerNotifications, listFavorites, listInventory, listInventoryForAdmin, listLowStock, listOrderStatusHistory, listOrdersForAdmin, listOrdersForUser, listProfilesForAdmin, logCustomerNotification, recordAuditLog, revokeSession, revokeUserSessions, setInventoryActive, setInventoryStock, setProfileRole, toggleFavorite, updateCategory, updateInventoryProduct, updateOrderStatus, updateProfile, updateProfilePassword, updateStoreSettings } from "./db";
+import { cleanupExpiredSessions, cleanupPasswordResetTokens, consumePasswordResetToken, createAuthProfile, createCategory, createInventoryProduct, createOrderWithInventory, createPasswordResetTokenRecord, createSession, deleteCategory, deleteInventoryProduct, getOrderById, getOrderStats, getProfile, getProfileByEmail, getPublicStoreSettings, getStoreSettings, invalidatePasswordResetTokens, isProductImageReferenced, listAuditLogs, listCategories, listCustomerNotifications, listFavorites, listInventory, listInventoryForAdmin, listLowStock, listOrderStatusHistory, listOrdersForAdmin, listOrdersForUser, listProfilesForAdmin, logCustomerNotification, recordAuditLog, revokeSession, revokeUserSessions, setInventoryActive, setInventoryStock, setProfileRole, toggleFavorite, updateCategory, updateInventoryProduct, updateOrderStatus, updateProfile, updateProfilePassword, updateStoreSettings } from "./db";
 import { deleteProductImage, storagePut } from "./storage";
 import { clearSessionCookie, hashPassword, readSessionToken, SESSION_TTL_MS, setSessionCookie, signSessionToken, verifyPassword, verifySessionToken } from "./_core/auth";
-import { getAllowedOrigins } from "./_core/env";
+import { getAppBaseUrl } from "./_core/env";
 import { isEmailConfigured, sendPasswordResetEmail } from "./_core/email";
 import { createPasswordResetToken, hashPasswordResetToken, PASSWORD_RESET_TTL_MS } from "./_core/passwordReset";
 import { createAttemptLimiter, getClientIp, normalizeAuthEmail } from "./_core/rateLimit";
@@ -20,7 +20,10 @@ function categoryError(error: unknown): TRPCError {
   if (error instanceof Error && error.message.startsWith("Categoria não encontrada")) return new TRPCError({ code: "NOT_FOUND", message: error.message });
   return new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Não foi possível guardar a categoria. Tente novamente." });
 }
-export const orderInput = z.object({ paymentMethod: z.enum(["cod"]).default("cod"), customerName: z.string().trim().min(3).max(255), customerEmail: z.string().trim().email().max(320), customerPhone: z.string().trim().min(7).max(64), shippingAddress: z.string().trim().min(6).max(1000), province: z.string().trim().min(2).max(120), municipality: z.string().trim().min(2).max(120), idempotencyKey: z.string().trim().min(1).max(128).optional(), items: z.array(z.object({ externalId: z.string().min(1).max(128), quantity: z.number().int().min(1).max(1000), selectedSize: z.string().trim().min(1).max(40), selectedColor: z.string().trim().min(1).max(80) })).min(1).max(1000) });
+const acceptedTermsSchema = z.boolean().refine((value) => value === true, {
+  message: "Precisas de aceitar os termos e a política de privacidade.",
+});
+export const orderInput = z.object({ paymentMethod: z.enum(["cod"]).default("cod"), acceptedTerms: acceptedTermsSchema, customerName: z.string().trim().min(3).max(255), customerEmail: z.string().trim().email().max(320), customerPhone: z.string().trim().min(7).max(64), shippingAddress: z.string().trim().min(6).max(1000), province: z.string().trim().min(2).max(120), municipality: z.string().trim().min(2).max(120), idempotencyKey: z.string().trim().min(1).max(128).optional(), items: z.array(z.object({ externalId: z.string().min(1).max(128), quantity: z.number().int().min(1).max(1000), selectedSize: z.string().trim().min(1).max(40), selectedColor: z.string().trim().min(1).max(80) })).min(1).max(1000) });
 
 const AUTH_WINDOW_MS = 15 * 60_000;
 // Mensagem genérica: não confirma se um e-mail já está registado (evita enumeração de contas).
@@ -58,9 +61,7 @@ function requestId(req: { headers?: Record<string, string | string[] | undefined
 
 /** Base pública usada nos links de email. Configurável por ambiente. */
 function publicAppUrl() {
-  const configured = process.env.APP_BASE_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, "");
-  return getAllowedOrigins()[0]?.replace(/\/+$/, "") || "http://localhost:3001";
+  return getAppBaseUrl();
 }
 
 async function issueSession(userId: string, role: string) {
@@ -152,6 +153,7 @@ export const appRouter = router({
       name: z.string().trim().min(2, "Escreve o teu nome completo.").max(120),
       email: z.string().trim().email("Indica um e-mail válido.").max(320),
       password: z.string().min(8, "A palavra-passe deve ter pelo menos 8 caracteres.").max(200),
+      acceptedTerms: acceptedTermsSchema,
     })).mutation(async ({ ctx, input }) => {
       const email = normalizedEmail(input.email);
       const ip = getClientIp(ctx.req);
@@ -177,6 +179,7 @@ export const appRouter = router({
           email,
           passwordHash,
           role: "client",
+          termsAcceptedAt: new Date(),
         });
       } catch (error) {
         const code = typeof error === "object" && error && "code" in error ? String((error as { code?: string }).code) : undefined;
@@ -347,6 +350,7 @@ export const appRouter = router({
       }
       const nextHash = await hashPassword(input.newPassword);
       await updateProfilePassword(profile.id, nextHash);
+      await invalidatePasswordResetTokens(profile.id);
       await revokeUserSessions(profile.id);
       const token = await issueSession(profile.id, profile.role);
       setSessionCookie(ctx.req, ctx.res, token);
@@ -649,7 +653,7 @@ export const appRouter = router({
   orders: router({
     create: publicProcedure.input(orderInput).mutation(async ({ ctx, input }) => {
       try {
-        const order = await createOrderWithInventory(ctx.user?.id || null, input);
+        const order = await createOrderWithInventory(ctx.user?.id || null, { ...input, acceptedTerms: true });
         if (order.inserted) {
           console.info("[Orders] Encomenda criada", {
             requestId: requestId(ctx.req),

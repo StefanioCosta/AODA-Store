@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getAllowedOrigins, validateServerEnvironment } from "./env";
+import { getAllowedOrigins, getAppBaseUrl, validateServerEnvironment } from "./env";
 
 describe("ambiente do servidor", () => {
   it("aceita origins configuradas em produção e ignora valores vazios", () => {
@@ -104,5 +104,18 @@ describe("ambiente do servidor", () => {
         CORS_ALLOWED_ORIGINS: "app.aoda.com",
       }),
     ).toThrow("CORS_ALLOWED_ORIGINS");
+  });
+
+  it("valida APP_BASE_URL quando presente", () => {
+    expect(validateServerEnvironment({ APP_BASE_URL: "https://aoda-store.com/" }).APP_BASE_URL).toBe("https://aoda-store.com/");
+    expect(() => validateServerEnvironment({ APP_BASE_URL: "aoda-store.com" })).toThrow("APP_BASE_URL");
+    expect(() => validateServerEnvironment({ APP_BASE_URL: "ftp://aoda-store.com" })).toThrow("APP_BASE_URL");
+    expect(() => validateServerEnvironment({ APP_BASE_URL: "https://aoda-store.com/path?x=1" })).toThrow("APP_BASE_URL");
+  });
+
+  it("resolve a base pública sem barra final e usa CORS como fallback", () => {
+    expect(getAppBaseUrl({ APP_BASE_URL: "https://aoda-store.com///" })).toBe("https://aoda-store.com");
+    expect(getAppBaseUrl({ CORS_ALLOWED_ORIGINS: "https://www.aoda-store.com/,https://aoda-store.com" })).toBe("https://www.aoda-store.com");
+    expect(getAppBaseUrl({})).toBe("http://localhost:3001");
   });
 });

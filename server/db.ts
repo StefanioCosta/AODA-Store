@@ -214,13 +214,14 @@ const inventorySeed = [
 
 export async function upsertProfile(input: { id: string; name?: string; email: string; role?: "client" | "admin" }): Promise<Profile | undefined> { const db = getDb(); if (!db) return undefined; const result = await db.insert(profiles).values({ id: input.id, name: input.name || "Cliente AODA", email: input.email.toLowerCase(), role: input.role || "client" }).onConflictDoUpdate({ target: profiles.id, set: { name: input.name || "Cliente AODA", email: input.email.toLowerCase(), updatedAt: new Date() } }).returning(); return result[0]; }
 export async function getProfileByEmail(email: string): Promise<Profile | undefined> { const db = await requireDb(); return (await db.select().from(profiles).where(eq(profiles.email, email.trim().toLowerCase())).limit(1))[0]; }
-export async function createAuthProfile(input: { name: string; email: string; passwordHash: string; role?: "client" | "admin" }): Promise<Profile> {
+export async function createAuthProfile(input: { name: string; email: string; passwordHash: string; role?: "client" | "admin"; termsAcceptedAt?: Date }): Promise<Profile> {
   const db = await requireDb();
   const [created] = await db.insert(profiles).values({
     name: input.name.trim() || "Cliente AODA",
     email: input.email.trim().toLowerCase(),
     passwordHash: input.passwordHash,
     role: input.role || "client",
+    termsAcceptedAt: input.termsAcceptedAt ?? null,
   }).returning();
   return created;
 }
@@ -258,6 +259,12 @@ export async function revokeSession(sessionId: string) {
 export async function revokeUserSessions(userId: string) {
   const db = await requireDb();
   await db.update(sessions).set({ revokedAt: new Date() }).where(and(eq(sessions.userId, userId), sql`${sessions.revokedAt} is null`));
+}
+
+/** Invalida pedidos de recuperação pendentes após uma alteração de palavra-passe. */
+export async function invalidatePasswordResetTokens(userId: string) {
+  const db = await requireDb();
+  await db.delete(passwordResetTokens).where(and(eq(passwordResetTokens.userId, userId), sql`${passwordResetTokens.usedAt} is null`));
 }
 
 export async function cleanupExpiredSessions() {
@@ -466,7 +473,7 @@ export async function isProductImageReferenced(url: string) {
 }
 export async function listFavorites(userId: string) { const db = await requireDb(); const rows = await db.select({ externalId: inventoryProducts.externalId }).from(favorites).innerJoin(inventoryProducts, eq(favorites.productId, inventoryProducts.id)).where(eq(favorites.userId, userId)); return rows.map(row => row.externalId); }
 export async function toggleFavorite(userId: string, externalId: string) { const db = await requireDb(); const product = (await db.select({ id: inventoryProducts.id }).from(inventoryProducts).where(eq(inventoryProducts.externalId, externalId)).limit(1))[0]; if (!product) throw new Error("Produto não encontrado."); const existing = (await db.select({ id: favorites.id }).from(favorites).where(and(eq(favorites.userId, userId), eq(favorites.productId, product.id))).limit(1))[0]; if (existing) await db.delete(favorites).where(eq(favorites.id, existing.id)); else await db.insert(favorites).values({ userId, productId: product.id }); return listFavorites(userId); }
-export type OrderRequest = { paymentMethod: "cod"; customerName: string; customerEmail: string; customerPhone: string; shippingAddress: string; province: string; municipality: string; idempotencyKey?: string; items: { externalId: string; quantity: number; selectedSize: string; selectedColor: string }[] };
+export type OrderRequest = { paymentMethod: "cod"; customerName: string; customerEmail: string; customerPhone: string; shippingAddress: string; province: string; municipality: string; idempotencyKey?: string; acceptedTerms: true; items: { externalId: string; quantity: number; selectedSize: string; selectedColor: string }[] };
 
 function likeSearchTerm(value: string) {
   return `%${value.replace(/[\\%_]/g, "\\$&")}%`;
@@ -516,7 +523,7 @@ export async function createOrderWithInventory(userId: string | null, input: Ord
       const shippingFee = settings.freeShippingThreshold > 0 && subtotal >= settings.freeShippingThreshold ? 0 : settings.shippingFee;
       const randomSuffix = crypto.randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase();
       const orderNumber = `AODA-${Date.now().toString(36).toUpperCase()}-${randomSuffix}`;
-      const inserted = await tx.insert(orders).values({ orderNumber, userId, idempotencyKey: cacheKey, paymentMethod: input.paymentMethod, customerName: input.customerName, customerEmail: input.customerEmail, customerPhone: input.customerPhone, shippingAddress: input.shippingAddress, province: input.province, municipality: input.municipality, subtotal, shippingFee, total: subtotal + shippingFee }).returning({ id: orders.id });
+      const inserted = await tx.insert(orders).values({ orderNumber, userId, idempotencyKey: cacheKey, paymentMethod: input.paymentMethod, customerName: input.customerName, customerEmail: input.customerEmail, customerPhone: input.customerPhone, shippingAddress: input.shippingAddress, province: input.province, municipality: input.municipality, subtotal, shippingFee, total: subtotal + shippingFee, termsAcceptedAt: new Date() }).returning({ id: orders.id });
       const orderId = inserted[0].id;
       await tx.insert(orderItems).values(input.items.map(line => { const product = byId.get(line.externalId)!; return { orderId, inventoryProductId: product.id, productName: product.name, unitPrice: product.price, quantity: line.quantity, selectedSize: line.selectedSize, selectedColor: line.selectedColor }; }));
       const result = { orderId, orderNumber, subtotal, shippingFee, total: subtotal + shippingFee, newlyLowStock, inserted: true };

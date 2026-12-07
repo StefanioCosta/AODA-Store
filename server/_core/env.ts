@@ -41,6 +41,13 @@ export function getAllowedOrigins(raw?: string) {
   return values.length > 0 ? values : DEFAULT_ALLOWED_ORIGINS;
 }
 
+/** Base pública (sem barra final) usada em links de email e redirecionamentos. */
+export function getAppBaseUrl(env: Record<string, string | undefined> = process.env) {
+  const configured = env.APP_BASE_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  return getAllowedOrigins(env.CORS_ALLOWED_ORIGINS)[0]?.replace(/\/+$/, "") || "http://localhost:3001";
+}
+
 export function validateServerEnvironment(env: Record<string, string | undefined> = process.env) {
   const providedOrigins = (env.CORS_ALLOWED_ORIGINS ?? "")
     .split(",")
@@ -62,6 +69,7 @@ export function validateServerEnvironment(env: Record<string, string | undefined
     RATE_LIMIT_PER_MINUTE: env.RATE_LIMIT_PER_MINUTE ?? "500",
     TRUST_PROXY: env.TRUST_PROXY ?? "0",
     CORS_ALLOWED_ORIGINS: getAllowedOrigins(env.CORS_ALLOWED_ORIGINS),
+    APP_BASE_URL: env.APP_BASE_URL?.trim() || undefined,
     CSP_SCRIPT_SRC: env.CSP_SCRIPT_SRC?.trim() || "",
     CSP_CONNECT_SRC: env.CSP_CONNECT_SRC?.trim() || "",
     AUTO_SEED_INVENTORY: env.AUTO_SEED_INVENTORY?.trim() === "true",
@@ -105,6 +113,21 @@ export function validateServerEnvironment(env: Record<string, string | undefined
     });
     if (invalidOrigins.length) {
       throw new Error("CORS_ALLOWED_ORIGINS deve conter apenas origens http(s) válidas");
+    }
+  }
+
+  if (normalized.APP_BASE_URL) {
+    let parsed: URL;
+    try {
+      parsed = new URL(normalized.APP_BASE_URL);
+    } catch {
+      throw new Error("APP_BASE_URL deve ser um URL http(s) válido");
+    }
+    if (!["http:", "https:"].includes(parsed.protocol)) {
+      throw new Error("APP_BASE_URL deve usar http ou https");
+    }
+    if (parsed.search || parsed.hash) {
+      throw new Error("APP_BASE_URL não pode conter query string ou fragmento");
     }
   }
 

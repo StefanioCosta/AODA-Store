@@ -44,6 +44,7 @@ export default function Checkout() {
     try {
       const order = await createOrder.mutateAsync({
         paymentMethod: "cod",
+        acceptedTerms: data.get("acceptedTerms") === "on",
         customerName: String(data.get("fullName") || ""),
         customerPhone: String(data.get("phone") || ""),
         customerEmail: email,
@@ -165,7 +166,7 @@ export default function Checkout() {
                   <h2>Confirmação</h2>
                   <p>Ao confirmar, o estúdio valida o stock atual e cria a tua encomenda.</p>
                   <label className="terms-check">
-                    <input required type="checkbox" /> <span>Li e aceito os <a href="/termos">termos de compra</a> e a <a href="/privacidade">política de privacidade</a>.</span>
+                    <input required type="checkbox" name="acceptedTerms" /> <span>Li e aceito os <a href="/termos">termos de compra</a> e a <a href="/privacidade">política de privacidade</a>.</span>
                   </label>
                   <button className="button button-teal checkout-submit" type="submit" disabled={createOrder.isPending}>
                     {createOrder.isPending ? <><Loader2 className="animate-spin" size={18} /> A confirmar stock…</> : <>Confirmar encomenda <Check size={18} /></>}
