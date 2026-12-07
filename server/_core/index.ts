@@ -98,6 +98,23 @@ async function startServer() {
     next();
   });
 
+  // Registo de acesso mínimo por pedido: sem query strings nem dados pessoais.
+  app.use((req, res, next) => {
+    const startedAt = process.hrtime.bigint();
+    res.on("finish", () => {
+      if (req.path.startsWith("/assets/") || req.path.startsWith("/uploads/") || req.path === "/favicon.ico") return;
+      const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+      logger.info("[HTTP]", {
+        requestId: res.getHeader("X-Request-Id"),
+        method: req.method,
+        path: req.path,
+        status: res.statusCode,
+        durationMs: Math.round(durationMs),
+      });
+    });
+    next();
+  });
+
   app.get("/api/health", async (_req, res) => {
     try {
       const health = await checkDatabaseHealth();

@@ -1,8 +1,11 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { cleanupExpiredSessions, createAuthProfile, createCategory, createInventoryProduct, createOrderWithInventory, createSession, deleteCategory, deleteInventoryProduct, getOrderById, getOrderStats, getProfile, getProfileByEmail, getPublicStoreSettings, getStoreSettings, isProductImageReferenced, listAuditLogs, listCategories, listCustomerNotifications, listFavorites, listInventory, listInventoryForAdmin, listLowStock, listOrderStatusHistory, listOrdersForAdmin, listOrdersForUser, listProfilesForAdmin, logCustomerNotification, recordAuditLog, revokeSession, revokeUserSessions, setInventoryActive, setInventoryStock, setProfileRole, toggleFavorite, updateCategory, updateInventoryProduct, updateOrderStatus, updateProfile, updateProfilePassword, updateStoreSettings } from "./db";
+import { cleanupExpiredSessions, cleanupPasswordResetTokens, consumePasswordResetToken, createAuthProfile, createCategory, createInventoryProduct, createOrderWithInventory, createPasswordResetTokenRecord, createSession, deleteCategory, deleteInventoryProduct, getOrderById, getOrderStats, getProfile, getProfileByEmail, getPublicStoreSettings, getStoreSettings, isProductImageReferenced, listAuditLogs, listCategories, listCustomerNotifications, listFavorites, listInventory, listInventoryForAdmin, listLowStock, listOrderStatusHistory, listOrdersForAdmin, listOrdersForUser, listProfilesForAdmin, logCustomerNotification, recordAuditLog, revokeSession, revokeUserSessions, setInventoryActive, setInventoryStock, setProfileRole, toggleFavorite, updateCategory, updateInventoryProduct, updateOrderStatus, updateProfile, updateProfilePassword, updateStoreSettings } from "./db";
 import { deleteProductImage, storagePut } from "./storage";
 import { clearSessionCookie, hashPassword, readSessionToken, SESSION_TTL_MS, setSessionCookie, signSessionToken, verifyPassword, verifySessionToken } from "./_core/auth";
+import { getAllowedOrigins } from "./_core/env";
+import { isEmailConfigured, sendPasswordResetEmail } from "./_core/email";
+import { createPasswordResetToken, hashPasswordResetToken, PASSWORD_RESET_TTL_MS } from "./_core/passwordReset";
 import { createAttemptLimiter, getClientIp, normalizeAuthEmail } from "./_core/rateLimit";
 import { toPublicProfile } from "./_core/context";
 import { getWhatsAppIntegrationStatus, notifyCustomerWhatsApp, notifyOwner, renderCustomerMessage } from "./_core/notification";
@@ -26,6 +29,9 @@ const loginLimiter = createAttemptLimiter({ maxAttempts: 5, windowMs: AUTH_WINDO
 const loginIpLimiter = createAttemptLimiter({ maxAttempts: 20, windowMs: AUTH_WINDOW_MS });
 const registerLimiter = createAttemptLimiter({ maxAttempts: 10, windowMs: 60 * 60_000 });
 const registerEmailLimiter = createAttemptLimiter({ maxAttempts: 3, windowMs: 60 * 60_000 });
+const resetRequestIpLimiter = createAttemptLimiter({ maxAttempts: 5, windowMs: 15 * 60_000 });
+const resetRequestEmailLimiter = createAttemptLimiter({ maxAttempts: 3, windowMs: 60 * 60_000 });
+const resetPasswordLimiter = createAttemptLimiter({ maxAttempts: 10, windowMs: 15 * 60_000 });
 
 function normalizedEmail(email: string) {
   return normalizeAuthEmail(email);
@@ -48,6 +54,13 @@ function rateLimitError(retryAfterMs: number) {
 function requestId(req: { headers?: Record<string, string | string[] | undefined> }) {
   const value = req.headers?.["x-request-id"];
   return Array.isArray(value) ? value[0] : value;
+}
+
+/** Base pública usada nos links de email. Configurável por ambiente. */
+function publicAppUrl() {
+  const configured = process.env.APP_BASE_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  return getAllowedOrigins()[0]?.replace(/\/+$/, "") || "http://localhost:3001";
 }
 
 async function issueSession(userId: string, role: string) {
@@ -204,6 +217,105 @@ export const appRouter = router({
       const token = await issueSession(profile.id, profile.role);
       setSessionCookie(ctx.req, ctx.res, token);
       return { user: toPublicProfile(profile) };
+    }),
+    /**
+     * Pede a recuperação por email. A resposta é sempre genérica para não
+     * revelar se o endereço existe.
+     */
+    requestPasswordReset: publicProcedure.input(z.object({
+      email: z.string().trim().email("Indica um e-mail válido.").max(320),
+    })).mutation(async ({ ctx, input }) => {
+      const email = normalizedEmail(input.email);
+      const ip = getClientIp(ctx.req);
+      const ipKey = `ip:${ip}`;
+      const emailKey = `email:${email}`;
+
+      if (resetRequestIpLimiter.isBlocked(ipKey) || resetRequestEmailLimiter.isBlocked(emailKey)) {
+        const retryAfterMs = Math.max(resetRequestIpLimiter.retryAfterMs(ipKey), resetRequestEmailLimiter.retryAfterMs(emailKey));
+        console.warn("[Auth] password reset request blocked", { requestId: requestId(ctx.req), ip, email: maskEmail(email) });
+        throw rateLimitError(retryAfterMs);
+      }
+      resetRequestIpLimiter.recordAttempt(ipKey);
+      resetRequestEmailLimiter.recordAttempt(emailKey);
+
+      try {
+        const profile = await getProfileByEmail(email);
+        if (profile) {
+          const { token, tokenHash } = createPasswordResetToken();
+          const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS);
+          await createPasswordResetTokenRecord(profile.id, tokenHash, expiresAt);
+
+          const resetUrl = `${publicAppUrl()}/reset-password?token=${encodeURIComponent(token)}`;
+          try {
+            const result = await sendPasswordResetEmail({
+              to: profile.email,
+              name: profile.name,
+              resetUrl,
+              expiresMinutes: Math.round(PASSWORD_RESET_TTL_MS / 60_000),
+            });
+            if (!result.sent) {
+              if (process.env.NODE_ENV !== "production") {
+                console.info(`[Auth] Link de recuperação (desenvolvimento): ${resetUrl}`);
+              } else {
+                console.warn("[Auth] Pedido de recuperação criado, mas o envio de email não está configurado.", {
+                  requestId: requestId(ctx.req),
+                  emailConfigured: isEmailConfigured(),
+                });
+              }
+            }
+          } catch (error) {
+            console.error("[Auth] Falha ao enviar email de recuperação:", {
+              requestId: requestId(ctx.req),
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+
+          void cleanupPasswordResetTokens().catch((error) => {
+            console.warn("[Auth] Limpeza de tokens de recuperação falhou:", error instanceof Error ? error.message : error);
+          });
+        }
+      } catch (error) {
+        // Não revelar falhas internas ao utilizador; apenas registar.
+        console.error("[Auth] Pedido de recuperação falhou:", {
+          requestId: requestId(ctx.req),
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+
+      return { ok: true } as const;
+    }),
+    resetPassword: publicProcedure.input(z.object({
+      token: z.string().trim().min(32, "Link inválido.").max(256),
+      password: z.string().min(8, "A nova palavra-passe deve ter pelo menos 8 caracteres.").max(200),
+    })).mutation(async ({ ctx, input }) => {
+      const ip = getClientIp(ctx.req);
+      if (resetPasswordLimiter.isBlocked(ip)) {
+        throw rateLimitError(resetPasswordLimiter.retryAfterMs(ip));
+      }
+      resetPasswordLimiter.recordAttempt(ip);
+
+      const nextHash = await hashPassword(input.password);
+      let userId: string | null = null;
+      try {
+        userId = await consumePasswordResetToken(hashPasswordResetToken(input.token), nextHash);
+      } catch (error) {
+        console.error("[Auth] Reset de palavra-passe falhou:", {
+          requestId: requestId(ctx.req),
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Não foi possível alterar a palavra-passe. Tenta novamente." });
+      }
+
+      if (!userId) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Este link de recuperação é inválido ou já expirou. Pede um novo link.",
+        });
+      }
+
+      clearSessionCookie(ctx.req, ctx.res);
+      console.info("[Auth] Palavra-passe redefinida e sessões revogadas.", { requestId: requestId(ctx.req), userId });
+      return { ok: true } as const;
     }),
     logout: publicProcedure.mutation(async ({ ctx }) => {
       const token = readSessionToken(ctx.req);

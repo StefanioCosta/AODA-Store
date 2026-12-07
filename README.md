@@ -41,12 +41,15 @@ Copia `.env.local.example` para `.env.local` e preenche. `.env.local` está no `
 | `TRUST_PROXY` | servidor | sim atrás de proxy | `0` por omissão (exposição direta). Com Nginx/Caddy num hop, `1` |
 | `CORS_ALLOWED_ORIGINS` | servidor | sim em produção | Origens http(s) exatas, separadas por vírgula. `*` é rejeitado |
 | `RATE_LIMIT_PER_MINUTE` | servidor | não | Default `500`; `/api/health` tem bypass |
+| `APP_BASE_URL` | servidor | sim em produção | URL pública usada nos links de recuperação de palavra-passe (sem barra final) |
+| `RESEND_API_KEY` | servidor | sim para reset por email | Chave da API Resend. Sem esta variável, o pedido fica registado mas não envia email |
+| `EMAIL_FROM` | servidor | sim para reset por email | Remetente verificado no Resend (ex.: `AODA <no-reply@aoda-store.com>`) |
 | `AUTO_SEED_INVENTORY` | servidor | não | `false` por omissão. `true` corre seed idempotente no arranque |
 | `CSP_SCRIPT_SRC` / `CSP_CONNECT_SRC` | servidor | não | Origens extra para CSP (ex.: analytics externo), separadas por vírgula |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, `OWNER_WHATSAPP_TO` | servidor | não | Sem estas, as notificações ficam em log |
 | `TWILIO_CONTENT_SID_NEW_ORDER`, `..._LOW_STOCK`, `..._CUSTOMER_STATUS` | servidor | não | Templates aprovados usados nos envios |
-| `VITE_WHATSAPP_NUMBER` | browser | não | Número público usado no checkout |
-| `VITE_ANALYTICS_ENDPOINT`, `VITE_ANALYTICS_WEBSITE_ID` | browser | não | Se vazios, o script de analytics não é carregado. Se externos, adiciona a origem a `CSP_SCRIPT_SRC`/`CSP_CONNECT_SRC` |
+| `VITE_WHATSAPP_NUMBER` | browser (build) | não | Número público usado no checkout (`244956308694`). Embutido no build pelo Vite: alterá-lo exige novo deploy/build |
+| `VITE_ANALYTICS_ENDPOINT`, `VITE_ANALYTICS_WEBSITE_ID` | browser (build) | não | Se vazios, o script de analytics não é carregado. Se externos, adiciona a origem a `CSP_SCRIPT_SRC`/`CSP_CONNECT_SRC` |
 
 Validação automática: `validateServerEnvironment()` em `server/_core/env.ts` falha o arranque se `DATABASE_URL`, `SESSION_SECRET` ou `CORS_ALLOWED_ORIGINS` faltarem em produção, se as origens não forem http(s), se houver wildcard ou se `DATABASE_URL` não for PostgreSQL. O log `[Server Init]` mostra apenas booleanos.
 
@@ -67,7 +70,7 @@ pnpm exec tsx server/diagnose.ts   # mostra presença/ausência das chaves, sem 
 pnpm db:migrate
 ```
 
-O baseline `drizzle/0000_baseline.sql` cria todas as tabelas, enums, índices e FKs do schema atual (`drizzle/schema.ts`). O journal ativo (`drizzle/meta/_journal.json`) tem exatamente uma entrada.
+O baseline `drizzle/0000_baseline.sql` e as migrações seguintes (incluindo `0001_dizzy_paladin.sql` para `password_reset_tokens`) criam todas as tabelas, enums, índices e FKs do schema atual (`drizzle/schema.ts`). O journal ativo (`drizzle/meta/_journal.json`) reflete exatamente estas migrações.
 
 ### 4.2 Alterações de schema
 
@@ -123,36 +126,36 @@ pnpm dev
 - Health check: `http://localhost:3001/api/health`
 - Uploads: `./uploads/`
 
-## 6. Build e produção
+## 6. Deploy no Render (oficial)
 
-```bash
-pnpm check
-pnpm test
-pnpm build
-pnpm start
-```
+O alvo oficial de staging/produção é o **Render**, definido no Blueprint [`render.yaml`](render.yaml) (Web Service Node + Render PostgreSQL 16 + disco persistente).
 
-Em produção define pelo menos:
+### 6.1 Blueprint (`render.yaml`) ou criação manual
 
-```env
-NODE_ENV=production
-PORT=3001
-TRUST_PROXY=1
-CORS_ALLOWED_ORIGINS=https://www.seu-dominio.com
-DATABASE_URL=postgresql://...
-SESSION_SECRET=...
-UPLOADS_DIR=/var/www/aoda-store/uploads
-```
+1. No Dashboard do Render, cria um Blueprint ligado ao repositório (ou cria manualmente o Web Service e o PostgreSQL 16).
+2. O Blueprint configura automaticamente:
+   - `buildCommand`: `corepack enable && pnpm install --frozen-lockfile && pnpm build`
+   - `preDeployCommand`: `pnpm db:migrate`
+   - `startCommand`: `pnpm start` (porta `3001` por omissão)
+   - `healthCheckPath`: `/api/health`
+   - `initialDeployHook`: `pnpm db:seed` (idempotente, apenas no primeiro deploy)
+   - `autoDeployTrigger`: `checksPass`
+   - Disco persistente montado em `/var/data` com `UPLOADS_DIR=/var/data/uploads`
+   - `TRUST_PROXY=1` e `SESSION_SECRET` gerado pelo Render.
+3. **Variáveis a definir/confirmar no Dashboard (ação humana):**
+   - `RESEND_API_KEY` (obrigatório para envio de emails de recuperação de palavra-passe) e `EMAIL_FROM` (domínio verificado no Resend).
+   - `CORS_ALLOWED_ORIGINS` e `APP_BASE_URL` com as origens exatas `https://...` do domínio final.
+   - `VITE_WHATSAPP_NUMBER=244956308694` (embutido no build pelo Vite; se for alterado, é necessário um novo deploy/build).
+   - Opcional (Twilio): `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, `OWNER_WHATSAPP_TO` e `TWILIO_CONTENT_SID_*`.
+4. **Domínio personalizado, DNS e SSL:** adiciona o domínio no Render Web Service, aponta os registos DNS (`CNAME`/`ALIAS`) conforme indicado pelo Render e aguarda a emissão automática do certificado TLS/SSL gerido pelo Render.
+5. **Instância única:** mantém **1 instância** (`instances: 1`) enquanto o rate limiter e o cache de idempotência em memória não forem migrados para uma store partilhada (ex.: Redis).
+6. **Limites alinhados em toda a stack:** Express/tRPC JSON `12mb`, urlencoded `8mb`; upload de imagem validado no servidor até `8MB`.
 
-Limites alinhados em toda a stack:
+## 6.2 Deploy secundário / legado (VPS: systemd, PM2 e Nginx)
 
-- Express/tRPC: JSON `12mb`, urlencoded `8mb`.
-- Upload de imagem validado no servidor: máximo real `8MB`.
-- Nginx: `client_max_body_size 15M`.
+Estes ficheiros permanecem apenas como caminho secundário para VPS tradicional:
 
-Se usares Nginx/Caddy, faz proxy de tudo para o processo Node (incluindo `/api/trpc` e `/uploads`) e garante que o SPA fallback é feito pelo Express.
-
-### 6.1 systemd
+### systemd
 
 O modelo versionado está em `deploy/systemd/aoda-store.service` (utilizador `aoda`, diretório `/var/www/aoda-store`, `dist/index.js`).
 
@@ -164,7 +167,7 @@ sudo systemctl status aoda-store
 journalctl -u aoda-store -f
 ```
 
-### 6.2 PM2 (alternativa)
+### PM2 (alternativa)
 
 ```bash
 pnpm add -g pm2
@@ -175,9 +178,13 @@ pm2 startup
 
 Mantém `instances: 1`: o rate limiter e a idempotência são em memória.
 
-### 6.3 Nginx
+### Nginx
 
-Usa `deploy/nginx.conf` como base. A app corre em `127.0.0.1:3001`; o proxy define `X-Forwarded-For` e `X-Forwarded-Proto`.
+Usa `deploy/nginx.conf` (`client_max_body_size 15M` para acomodar payloads base64 até 8MB). A app corre em `127.0.0.1:3001`; o proxy define `X-Forwarded-For` e `X-Forwarded-Proto`. Faça proxy de tudo para o processo Node (incluindo `/api/trpc` e `/uploads`) e garanta que o SPA fallback é feito pelo Express.
+
+### 6.3 Runbook operacional
+
+Ver [`docs/OPERATIONS_RUNBOOK.md`](docs/OPERATIONS_RUNBOOK.md) para monitorização, backups/restore, resposta a incidentes, retenção e pedidos de titulares.
 
 ## 7. Painel de administração
 
@@ -202,49 +209,63 @@ Acesso reservado a perfis com `role = 'admin'`. O servidor protege todas as oper
 - Sem variáveis Twilio, os envios de WhatsApp ficam registados como `skipped` e apenas em log.
 - Em produção, o catálogo **não** usa fallback em memória: se a BD falhar, a API devolve erro explícito.
 - Faz backup regular do PostgreSQL e da pasta `uploads/`.
-- Rotaciona `SESSION_SECRET`, `TWILIO_AUTH_TOKEN` e a password de `DATABASE_URL` após qualquer partilha de `.env.local`.
-- Nunca exponhas `DATABASE_URL`, `SESSION_SECRET` ou tokens Twilio em variáveis `VITE_*`.
+- Privacidade: política/termos refletem Lei n.º 22/11 (Proteção de Dados Pessoais, Angola) e APD; identificação legal completa (entidade/NIF/endereço) deve ser publicada pelo responsável antes do lançamento público.
+- Rotaciona `SESSION_SECRET`, `TWILIO_AUTH_TOKEN`, `RESEND_API_KEY` e a password de `DATABASE_URL` após qualquer partilha de `.env.local`.
+- Nunca exponhas `DATABASE_URL`, `SESSION_SECRET`, `RESEND_API_KEY` ou tokens Twilio em variáveis `VITE_*`.
 - Confirma que `.env.local` está com `chmod 600` e que `uploads/` não vai para o Git.
 - O CI corre `pnpm audit --prod --audit-level=high`; mantém as dependências de produção sem vulnerabilidades conhecidas.
 - O workflow `.github/workflows/healthcheck.yml` usa o secret `APP_HEALTH_URL` (ex.: `https://www.seu-dominio.com/api/health`). Sem esse secret, o workflow termina com aviso sem falhar.
+- Monitorização: além do healthcheck, configura alertas de uptime/erros no Render (ou serviço externo) e revê logs do serviço após deploy.
 
 ### Backup e recuperação (runbook)
 
-Agendar e guardar backups fora do servidor é uma **ação de infraestrutura humana**. O procedimento mínimo é:
+Agendar e guardar backups fora do servidor é uma **ação de infraestrutura humana**. No Render, o Postgres pago inclui backups geridos e *point-in-time recovery* (PITR), mas **exports lógicos externos continuam recomendados** (para a BD e para o disco de `uploads/`).
+
+Os scripts locais estão em `scripts/` e gravam por omissão em `backups/` (ignorado pelo Git em `.gitignore`):
 
 1. **Base de dados** (diário, fora do servidor):
 
 ```bash
-mkdir -p /var/backups/aoda
-pg_dump "$DATABASE_URL" --format=custom --no-owner \
-  --file="/var/backups/aoda/aoda-$(date +%F-%H%M).dump"
+pnpm backup:db   # usa scripts/backup-db.sh, valida com pg_restore --list e aplica retenção (14 dias por omissão)
 ```
 
 2. **Uploads** (diário):
 
 ```bash
-tar -czf "/var/backups/aoda/uploads-$(date +%F).tar.gz" -C /var/www/aoda-store uploads
+pnpm backup:uploads   # usa scripts/backup-uploads.sh (tar.gz de UPLOADS_DIR)
 ```
 
-3. **Verificação** (semanal): confirma que o dump é legível com `pg_restore --list <ficheiro>` e testa um restore real numa base temporária.
+3. **Verificação** (semanal): o `backup-db.sh` já valida o dump com `pg_restore --list`, mas testa periodicamente um restore real numa base descartável.
 
-4. **Retenção sugerida**: 7 diários, 4 semanais e 3 mensais, com pelo menos uma cópia fora do VPS.
+4. **Retenção sugerida**: 7 diários, 4 semanais e 3 mensais, com pelo menos uma cópia encriptada fora do Render/VPS.
 
-5. **Restore** (com a aplicação parada): cria uma base vazia, corre `pg_restore --clean --if-exists --no-owner -d "$DATABASE_URL" <ficheiro>`, restaura a pasta `uploads/`, corre `pnpm db:migrate` para confirmar que o schema está atualizado e arranca com `pnpm start`.
+5. **Restore** (com a aplicação parada):
 
-6. Define com o negócio o **RPO/RTO** aceitável. Sem um agendamento configurado, o RPO é indefinido.
+```bash
+pnpm exec bash scripts/restore-db.sh backups/db/aoda-AAAA-MM-DD_HHMMSS.dump
+```
+
+Depois restaura a pasta `uploads/`, corre `pnpm db:migrate` para confirmar que o schema está atualizado e arranca com `pnpm start`.
+
+6. **RPO/RTO**: define com o negócio o **RPO/RTO** aceitável. Sem agendamento configurado fora do Render, o RPO de exports lógicos é indefinido.
 
 Nunca guardes dumps com dados de clientes no repositório Git nem dentro de `uploads/`.
 
+### Dados pessoais e privacidade
+
+- As páginas legais públicas estão em `/privacidade` e `/termos` (com contacto público `aoda.g@outlook.pt` e `+244 956 308 694`).
+- Antes do lançamento público, o responsável da loja deve confirmar/publicar a identificação legal completa (entidade/NIF e endereço legal) nessas páginas.
+
 ### Recuperação de password
 
-Não existe reset self-service público porque não há canal de email configurado. O fluxo administrativo seguro é:
+1. **Self-service por email (fluxo principal):** o utilizador pede recuperação em `/forgot-password`. O servidor gera um token opaco de 256 bits, guarda apenas o hash SHA-256 em `password_reset_tokens` (validade 30 minutos, uso único, invalida pedidos anteriores pendentes), envia o link via Resend (`RESEND_API_KEY`, `EMAIL_FROM`, `APP_BASE_URL`) e devolve sempre resposta genérica para evitar enumeração de contas. Ao concluir em `/reset-password`, todas as sessões ativas do utilizador são revogadas.
+2. **Fallback administrativo (CLI):**
 
 ```bash
 pnpm exec tsx server/resetPassword.ts "email@exemplo.com" "nova-palavra-passe-com-8+"
 ```
 
-O comando atualiza o hash e revoga as sessões ativas desse utilizador. A recuperação self-service por email fica como decisão pendente até existir um provedor de email.
+O comando atualiza o hash `scrypt` e revoga as sessões ativas desse utilizador.
 
 ## 9. Resolução de problemas
 

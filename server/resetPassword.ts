@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { and, eq, isNull } from "drizzle-orm";
-import { profiles, sessions } from "../drizzle/schema";
+import { passwordResetTokens, profiles, sessions } from "../drizzle/schema";
 import { hashPassword } from "./_core/auth";
 import { loadLocalEnv } from "./_core/env";
 import { getDb } from "./db";
@@ -38,6 +38,7 @@ async function main() {
   await db.transaction(async (tx) => {
     await tx.update(profiles).set({ passwordHash, updatedAt: new Date() }).where(eq(profiles.id, existing.id));
     await tx.update(sessions).set({ revokedAt: new Date() }).where(and(eq(sessions.userId, existing.id), isNull(sessions.revokedAt)));
+    await tx.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, existing.id));
   });
 
   console.log(`Password atualizada e sessões revogadas: ${normalizedEmail}`);

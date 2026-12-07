@@ -16,6 +16,19 @@ export const sessions = pgTable("sessions", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => ({ userIndex: index("sessions_user_index").on(table.userId), expiresIndex: index("sessions_expires_index").on(table.expiresAt) }));
 
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => profiles.id, { onDelete: "cascade" }),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => ({
+  tokenHashUnique: uniqueIndex("password_reset_tokens_token_hash_unique").on(table.tokenHash),
+  userIndex: index("password_reset_tokens_user_index").on(table.userId),
+  expiresIndex: index("password_reset_tokens_expires_index").on(table.expiresAt),
+}));
+
 export const favorites = pgTable("favorites", { id: uuid("id").defaultRandom().primaryKey(), userId: uuid("user_id").notNull().references(() => profiles.id, { onDelete: "cascade" }), productId: uuid("product_id").notNull().references(() => inventoryProducts.id, { onDelete: "cascade" }), createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow() }, table => ({ userProductUnique: uniqueIndex("favorites_user_product_unique").on(table.userId, table.productId), userIndex: index("favorites_user_index").on(table.userId) }));
 export const orders = pgTable("orders", { id: uuid("id").defaultRandom().primaryKey(), orderNumber: varchar("order_number", { length: 64 }).notNull(), userId: uuid("user_id").references(() => profiles.id, { onDelete: "set null" }), status: orderStatus("status").notNull().default("pending"), paymentMethod: paymentMethod("payment_method").notNull().default("cod"), idempotencyKey: varchar("idempotency_key", { length: 128 }), customerName: varchar("customer_name", { length: 255 }).notNull(), customerEmail: varchar("customer_email", { length: 320 }).notNull(), customerPhone: varchar("customer_phone", { length: 64 }).notNull(), shippingAddress: text("shipping_address").notNull(), province: varchar("province", { length: 120 }).notNull(), municipality: varchar("municipality", { length: 120 }).notNull(), subtotal: integer("subtotal").notNull(), shippingFee: integer("shipping_fee").notNull(), total: integer("total").notNull(), createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(), updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow() }, table => ({ orderNumberUnique: uniqueIndex("orders_order_number_unique").on(table.orderNumber), userCreatedIndex: index("orders_user_created_index").on(table.userId, table.createdAt), idempotencyKeyUnique: uniqueIndex("orders_idempotency_key_unique").on(table.idempotencyKey) }));
 export const orderItems = pgTable("order_items", { id: uuid("id").defaultRandom().primaryKey(), orderId: uuid("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }), inventoryProductId: uuid("inventory_product_id").notNull().references(() => inventoryProducts.id), productName: varchar("product_name", { length: 255 }).notNull(), unitPrice: integer("unit_price").notNull(), quantity: integer("quantity").notNull(), selectedSize: varchar("selected_size", { length: 40 }).notNull(), selectedColor: varchar("selected_color", { length: 80 }).notNull(), createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow() }, table => ({ orderIndex: index("order_items_order_index").on(table.orderId), productIndex: index("order_items_product_index").on(table.inventoryProductId) }));
@@ -71,7 +84,7 @@ export const storeSettings = pgTable("store_settings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   updatedById: uuid("updated_by_id").references(() => profiles.id, { onDelete: "set null" }),
 });
-export const profilesRelations = relations(profiles, ({ many }) => ({ favorites: many(favorites), orders: many(orders), sessions: many(sessions) }));
+export const profilesRelations = relations(profiles, ({ many }) => ({ favorites: many(favorites), orders: many(orders), sessions: many(sessions), passwordResetTokens: many(passwordResetTokens) }));
 export const sessionsRelations = relations(sessions, ({ one }) => ({ user: one(profiles, { fields: [sessions.userId], references: [profiles.id] }) }));
 export const categoriesRelations = relations(categories, ({ many }) => ({ products: many(inventoryProducts) }));
 export const productsRelations = relations(inventoryProducts, ({ one, many }) => ({ categoryRef: one(categories, { fields: [inventoryProducts.categoryId], references: [categories.id] }), favorites: many(favorites), orderItems: many(orderItems) }));
@@ -91,3 +104,4 @@ export type AdminAuditLog = typeof adminAuditLogs.$inferSelect;
 export type CustomerNotification = typeof customerNotifications.$inferSelect;
 export type StoreSettings = typeof storeSettings.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
+export type PasswordResetToken = typeof passwordResetTokens.$inferSelect;

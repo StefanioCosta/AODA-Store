@@ -1,0 +1,70 @@
+# Render Blueprint — AODA Store
+#
+# Este ficheiro cria o serviço web, o PostgreSQL gerido e o disco persistente
+# para uploads. Depois do primeiro deploy, confirma/ajusta as variáveis no
+# Dashboard (domínio personalizado, Resend, Twilio e URL do health check).
+#
+# Guia completo: README.md, secção "Deploy no Render".
+
+services:
+  - type: web
+    name: aoda-store
+    runtime: node
+    region: frankfurt
+    plan: 0.5c-512mb
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
+    # Corre as migrações Drizzle antes de arrancar a nova versão.
+    preDeployCommand: pnpm db:migrate
+    startCommand: pnpm start
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
+    # O seed é idempotente e só precisa de correr uma vez, após o primeiro deploy.
+    initialDeployHook: pnpm db:seed
+    maxShutdownDelaySeconds: 30
+    disk:
+      name: aoda-uploads
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: aoda-store-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: UPLOADS_DIR
+        value: /var/data/uploads
+      - key: TRUST_PROXY
+        value: "1"
+      # Ajusta depois de configurar o domínio personalizado. O frontend e a API
+      # são servidos pela mesma origem, mas a validação exige origens explícitas.
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://aoda-store.onrender.com,https://www.aoda-store.com,https://aoda-store.com
+      # Usado nos links de recuperação de palavra-passe.
+      - key: APP_BASE_URL
+        value: https://aoda-store.onrender.com
+      - key: VITE_WHATSAPP_NUMBER
+        value: "244956308694"
+      # Obrigatório para o reset de palavra-passe por email. Cria a chave em
+      # https://resend.com e verifica o domínio de EMAIL_FROM.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        value: AODA <no-reply@aoda-store.com>
+      - key: AUTO_SEED_INVENTORY
+        value: "false"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "300"
+      # Twilio/WhatsApp é opcional: adiciona TWILIO_ACCOUNT_SID,
+      # TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM, OWNER_WHATSAPP_TO e os
+      # TWILIO_CONTENT_SID_* no Dashboard quando os templates estiverem aprovados.
+
+databases:
+  - name: aoda-store-db
+    databaseName: aoda_store
+    user: aoda
+    region: frankfurt
+    plan: 0.5c-1g
+    postgresMajorVersion: "16"
+    # Sem acesso externo: usa o Render Shell ou uma sessão interna para operações.
+    ipAllowList: []

@@ -106,6 +106,12 @@ temp/
 *.sqlite
 *.sqlite3
 
+# Local backups (podem conter dados pessoais)
+backups/*
+!backups/.gitkeep
+!backups/README.md
+*.dump
+
 # Uploaded product images
 uploads/
 

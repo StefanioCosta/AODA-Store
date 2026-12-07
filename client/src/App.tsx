@@ -17,6 +17,10 @@ import Account from "./pages/Account";
 import Admin from "./pages/Admin";
 import Checkout from "./pages/Checkout";
 import Contact from "./pages/Contact";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
+import Privacy from "./pages/Privacy";
+import Terms from "./pages/Terms";
 import NotFound from "./pages/NotFound";
 import { aodaAsset } from "@/lib/assets";
 import { buildOrganizationSchema, SeoMeta } from "@/lib/seo";
@@ -47,4 +51,4 @@ function Story() { return <>
 const CasacosRoute = () => <CategoryPage category="Casacos" />;
 const ObjetosRoute = () => <CategoryPage category="Objetos" />;
 
-export default function App() { return <ErrorBoundary><SessionProvider><CatalogProvider><StoreProvider><TooltipProvider><AnalyticsScript /><Toaster richColors position="top-right" /><Switch><Route path="/" component={Home} /><Route path="/shop" component={Shop} /><Route path="/favorites" component={Favorites} /><Route path="/Casacos" component={CasacosRoute} /><Route path="/casacos" component={CasacosRoute} /><Route path="/Objetos" component={ObjetosRoute} /><Route path="/objetos" component={ObjetosRoute} /><Route path="/login" component={Auth} /><Route path="/cart" component={Cart} /><Route path="/account" component={Account} /><Route path="/admin" component={Admin} /><Route path="/checkout" component={Checkout} /><Route path="/story" component={Story} /><Route path="/contact" component={Contact} /><Route component={NotFound} /></Switch></TooltipProvider></StoreProvider></CatalogProvider></SessionProvider></ErrorBoundary>; }
+export default function App() { return <ErrorBoundary><SessionProvider><CatalogProvider><StoreProvider><TooltipProvider><AnalyticsScript /><Toaster richColors position="top-right" /><Switch><Route path="/" component={Home} /><Route path="/shop" component={Shop} /><Route path="/favorites" component={Favorites} /><Route path="/Casacos" component={CasacosRoute} /><Route path="/casacos" component={CasacosRoute} /><Route path="/Objetos" component={ObjetosRoute} /><Route path="/objetos" component={ObjetosRoute} /><Route path="/login" component={Auth} /><Route path="/cart" component={Cart} /><Route path="/account" component={Account} /><Route path="/admin" component={Admin} /><Route path="/checkout" component={Checkout} /><Route path="/story" component={Story} /><Route path="/contact" component={Contact} /><Route path="/forgot-password" component={ForgotPassword} /><Route path="/reset-password" component={ResetPassword} /><Route path="/privacidade" component={Privacy} /><Route path="/termos" component={Terms} /><Route component={NotFound} /></Switch></TooltipProvider></StoreProvider></CatalogProvider></SessionProvider></ErrorBoundary>; }

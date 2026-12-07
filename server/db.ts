@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import postgres from "postgres";
-import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { adminAuditLogs, categories, customerNotifications, favorites, inventoryProducts, orderItems, orderStatusHistory, orders, profiles, sessions, storeSettings, type InventoryProduct, type Order, type OrderItem, type OrderStatus, type Profile, type StoreSettings } from "../drizzle/schema";
+import { adminAuditLogs, categories, customerNotifications, favorites, inventoryProducts, orderItems, orderStatusHistory, orders, passwordResetTokens, profiles, sessions, storeSettings, type InventoryProduct, type Order, type OrderItem, type OrderStatus, type Profile, type StoreSettings } from "../drizzle/schema";
 import { aggregateRequestedQuantities, assertSelectionAvailable } from "./inventoryUtils";
 import { canTransition } from "./orderRules";
 
@@ -265,6 +265,53 @@ export async function cleanupExpiredSessions() {
   if (!db) return 0;
   const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const deleted = await db.delete(sessions).where(or(lt(sessions.expiresAt, cutoff), and(isNotNull(sessions.revokedAt), lt(sessions.revokedAt, cutoff)))).returning({ id: sessions.id });
+  return deleted.length;
+}
+
+export async function createPasswordResetTokenRecord(userId: string, tokenHash: string, expiresAt: Date) {
+  const db = await requireDb();
+  await db.transaction(async (tx) => {
+    // Só o pedido mais recente deve continuar válido.
+    await tx.delete(passwordResetTokens).where(and(eq(passwordResetTokens.userId, userId), sql`${passwordResetTokens.usedAt} is null`));
+    await tx.insert(passwordResetTokens).values({ userId, tokenHash, expiresAt });
+  });
+}
+
+/**
+ * Consome o token e troca a palavra-passe na mesma transação. Devolve o id do
+ * utilizador quando o token era válido e ainda não tinha sido usado.
+ */
+export async function consumePasswordResetToken(tokenHash: string, newPasswordHash: string) {
+  const db = await requireDb();
+  return db.transaction(async (tx) => {
+    const [consumed] = await tx
+      .update(passwordResetTokens)
+      .set({ usedAt: new Date() })
+      .where(and(
+        eq(passwordResetTokens.tokenHash, tokenHash),
+        sql`${passwordResetTokens.usedAt} is null`,
+        gt(passwordResetTokens.expiresAt, new Date()),
+      ))
+      .returning({ userId: passwordResetTokens.userId });
+
+    if (!consumed) return null;
+
+    await tx.update(profiles).set({ passwordHash: newPasswordHash, updatedAt: new Date() }).where(eq(profiles.id, consumed.userId));
+    await tx.update(sessions).set({ revokedAt: new Date() }).where(and(eq(sessions.userId, consumed.userId), sql`${sessions.revokedAt} is null`));
+    await tx.delete(passwordResetTokens).where(and(eq(passwordResetTokens.userId, consumed.userId), sql`${passwordResetTokens.usedAt} is null`));
+
+    return consumed.userId;
+  });
+}
+
+export async function cleanupPasswordResetTokens() {
+  const db = getDb();
+  if (!db) return 0;
+  const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const deleted = await db.delete(passwordResetTokens).where(or(
+    lt(passwordResetTokens.expiresAt, cutoff),
+    and(isNotNull(passwordResetTokens.usedAt), lt(passwordResetTokens.usedAt, cutoff)),
+  )).returning({ id: passwordResetTokens.id });
   return deleted.length;
 }
 function parseStringArray(value: string | null, fallback: string[]) { try { const parsed: unknown = value ? JSON.parse(value) : fallback; return Array.isArray(parsed) && parsed.every(item => typeof item === "string") ? parsed : fallback; } catch { return fallback; } }

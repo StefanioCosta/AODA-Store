@@ -1,15 +1,14 @@
 type PublicEnv = Record<string, string | undefined>;
 
-export const DEFAULT_WHATSAPP_NUMBER = "244900000000";
+export const DEFAULT_WHATSAPP_NUMBER = "244956308694";
 
-function publicValue(key: string, fallback: string) {
-  const env: PublicEnv = (import.meta as ImportMeta & { env?: PublicEnv }).env ?? {};
+function publicValue(key: string, fallback: string, env: PublicEnv = import.meta.env ?? {}) {
   const value = env[key];
   return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
 
-export function getWhatsAppNumber() {
-  return publicValue("VITE_WHATSAPP_NUMBER", DEFAULT_WHATSAPP_NUMBER).replace(/\D/g, "");
+export function getWhatsAppNumber(env?: PublicEnv) {
+  return publicValue("VITE_WHATSAPP_NUMBER", DEFAULT_WHATSAPP_NUMBER, env).replace(/\D/g, "");
 }
 
 export function buildOrderWhatsAppMessage(orderNumber: string) {

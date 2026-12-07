@@ -18,6 +18,7 @@ export default function Auth() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const utils = trpc.useUtils();
   const loginMutation = trpc.auth.login.useMutation();
@@ -40,6 +41,10 @@ export default function Auth() {
         return;
       }
 
+      if (!acceptedTerms) {
+        toast.error("Precisas de aceitar os termos e a política de privacidade para criar conta.");
+        return;
+      }
       await registerMutation.mutateAsync({
         name: name.trim(),
         email: email.trim(),
@@ -132,12 +137,19 @@ export default function Auth() {
                 </button>
               </div>
             </label>
+            {mode === "login" && <Link href="/forgot-password" className="forgot">Esqueci-me da palavra-passe</Link>}
+            {mode === "register" && (
+              <label className="terms-check auth-terms">
+                <input type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} required />
+                <span>Li e aceito os <Link href="/termos">termos de compra</Link> e a <Link href="/privacidade">política de privacidade</Link>.</span>
+              </label>
+            )}
             <button disabled={loading} className="button button-dark auth-submit" type="submit">
               {loading ? "A processar…" : mode === "login" ? "Entrar na minha conta" : "Criar a minha conta"}
               <ArrowRight size={18} />
             </button>
           </form>
-          <p className="auth-legal">Ao continuares, aceitas os termos da AODA e a política de privacidade.</p>
+          <p className="auth-legal">Ao continuares, aceitas os <Link href="/termos">termos de compra</Link> e a <Link href="/privacidade">política de privacidade</Link>.</p>
         </div>
       </section>
     </main>
