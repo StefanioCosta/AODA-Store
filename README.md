@@ -254,6 +254,7 @@ Nunca guardes dumps com dados de clientes no repositório Git nem dentro de `upl
 ### Dados pessoais e privacidade
 
 - As páginas legais públicas estão em `/privacidade` e `/termos` (com contacto público `aoda.g@outlook.pt` e `+244 956 308 694`).
+- O registo de conta e o checkout exigem aceitação explícita dos termos/privacidade; o servidor grava o instante em `terms_accepted_at` (`profiles` e `orders`).
 - Antes do lançamento público, o responsável da loja deve confirmar/publicar a identificação legal completa (entidade/NIF e endereço legal) nessas páginas.
 
 ### Recuperação de password
@@ -265,7 +266,7 @@ Nunca guardes dumps com dados de clientes no repositório Git nem dentro de `upl
 pnpm exec tsx server/resetPassword.ts "email@exemplo.com" "nova-palavra-passe-com-8+"
 ```
 
-O comando atualiza o hash `scrypt` e revoga as sessões ativas desse utilizador.
+O comando atualiza o hash `scrypt` e revoga as sessões ativas desse utilizador. Ao alterar a palavra-passe com sessão iniciada, a aplicação também revoga as restantes sessões e invalida pedidos de recuperação pendentes.
 
 ## 9. Resolução de problemas
 
